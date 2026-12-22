@@ -80,7 +80,7 @@ internal static class SetupHost
             foreach (var argument in new[]
                      {
                          "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script,
-                         "-Package", package, "-NoShortcut",
+                         "-Package", package,
                      })
             {
                 start.ArgumentList.Add(argument);
