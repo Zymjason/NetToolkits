@@ -14,20 +14,21 @@ public sealed class Database : IDisposable
     private readonly object _lock = new();
     private SqliteConnection? _connection;
 
-    public Database(string path)
+    public Database(string path, bool skipProbe = false)
     {
         string? dir = System.IO.Path.GetDirectoryName(path);
-        if (!string.IsNullOrEmpty(dir)) System.IO.Directory.CreateDirectory(dir);
+        if (!skipProbe && !string.IsNullOrEmpty(dir)) System.IO.Directory.CreateDirectory(dir);
         // Probe: prove we can create the file before handing the path to the native SQLite library,
         // and surface a clear message when the folder is not writable.
-        using (new System.IO.FileStream(path, System.IO.FileMode.OpenOrCreate, System.IO.FileAccess.ReadWrite, System.IO.FileShare.ReadWrite))
+        if (!skipProbe)
         {
+            using var probe = new System.IO.FileStream(path, System.IO.FileMode.OpenOrCreate, System.IO.FileAccess.ReadWrite, System.IO.FileShare.ReadWrite);
         }
         _connectionString = new SqliteConnectionStringBuilder
         {
             DataSource = path,
-            Mode = SqliteOpenMode.ReadWriteCreate,
-            Cache = SqliteCacheMode.Private,
+            Mode = skipProbe ? SqliteOpenMode.ReadWriteCreate : SqliteOpenMode.ReadWriteCreate,
+            Cache = skipProbe ? SqliteCacheMode.Shared : SqliteCacheMode.Private,
             Pooling = true,
         }.ToString();
         _connection = new SqliteConnection(_connectionString);

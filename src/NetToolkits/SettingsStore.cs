@@ -16,7 +16,9 @@ public sealed class SettingsStore
         public bool AutoStart { get; set; }
         public int RetentionDays { get; set; } = 30;
         public string Theme { get; set; } = "Dark";
-        public bool EnableAnimations { get; set; } = true;
+    public bool EnableAnimations { get; set; } = true;
+    /// <summary>Debug mode keeps rows for exited/unresolvable processes instead of hiding them.</summary>
+    public bool DebugMode { get; set; }
         public bool AlwaysOnTop { get; set; }
         public bool FloatingWindow { get; set; }
         public double FloatingLeft { get; set; } = -1;
@@ -120,6 +122,12 @@ public sealed class SettingsStore
     {
         get => _model.EnableAnimations;
         set { _model.EnableAnimations = value; Save(); }
+    }
+
+    public bool DebugMode
+    {
+        get => _model.DebugMode;
+        set { _model.DebugMode = value; Save(); }
     }
 
     public bool AlwaysOnTop

@@ -37,6 +37,7 @@ public partial class SettingsView : UserControl
             StartElevatedBox.IsChecked = value.StartElevated;
             TrayBox.IsChecked = value.MinimizeToTray;
             AutoStartBox.IsChecked = value.AutoStart;
+            DebugModeBox.IsChecked = value.DebugMode;
             AnimationsBox.IsChecked = value.EnableAnimations;
             var mode = NetToolkits.Services.ThemeManager.Mode;
             ThemeDark.IsChecked = mode == NetToolkits.Services.ThemeMode.Dark;
@@ -147,6 +148,13 @@ public partial class SettingsView : UserControl
     {
         if (_syncing || _settings == null) return;
         _settings.AutoStart = AutoStartBox.IsChecked == true;
+    }
+
+    private void OnDebugModeChanged(object sender, RoutedEventArgs e)
+    {
+        if (_syncing || _settings == null) return;
+        _settings.DebugMode = DebugModeBox.IsChecked == true;
+        App.Instance.Traffic.ClearDebugRows();
     }
 
     private void OnRetentionChanged(object sender, SelectionChangedEventArgs e)

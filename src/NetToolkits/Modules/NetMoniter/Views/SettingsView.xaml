@@ -88,6 +88,8 @@
                     <CheckBox x:Name="StartElevatedBox" Content="启动时自动进入增强模式（UAC 提示）" Margin="0,6" Checked="OnStartElevated" Unchecked="OnStartElevated"/>
                     <CheckBox x:Name="TrayBox" Content="关闭窗口时最小化到系统托盘继续统计" Margin="0,6" Checked="OnTrayChanged" Unchecked="OnTrayChanged"/>
                     <CheckBox x:Name="AutoStartBox" Content="开机自启动" Margin="0,6" Checked="OnAutoStart" Unchecked="OnAutoStart"/>
+                    <CheckBox x:Name="DebugModeBox" Content="调试模式：保留已退出或无法识别的进程行（用于排查归属问题）"
+                              Margin="0,10,0,0" Checked="OnDebugModeChanged" Unchecked="OnDebugModeChanged"/>
 
                     <Grid Margin="0,14,0,0">
                         <StackPanel Orientation="Horizontal">

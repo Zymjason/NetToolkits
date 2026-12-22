@@ -301,6 +301,51 @@ internal static class IpHelper
         return list;
     }
 
+    /// <summary>
+    /// Detailed TCP rows used by the standard-mode estimator: (pid, state, localPort, remotePort).
+    /// The remote port is the only per-connection signal available without elevation, so it is
+    /// what lets us tell which sockets are actually talking to the internet.
+    /// </summary>
+    public static List<(int pid, int state, int localPort, int remotePort)> GetTcpOwnerRows()
+    {
+        var list = new List<(int, int, int, int)>();
+        var v4 = ReadTable((IntPtr buf, int declared) =>
+        {
+            int d = declared;
+            return GetExtendedTcpTable(buf, ref d, false, AF_INET, TCP_TABLE_OWNER_PID_ALL, 0);
+        }, 24);
+        if (v4 != null)
+        {
+            int count = BitConverter.ToInt32(v4, 0);
+            for (int i = 0; i < count; i++)
+            {
+                int off = 4 + i * 24;
+                if (off + 24 > v4.Length) break;
+                int pid = BitConverter.ToInt32(v4, off + 20);
+                if (pid <= 0) continue;
+                list.Add((pid, BitConverter.ToInt32(v4, off), NetworkPort(v4, off + 8), NetworkPort(v4, off + 16)));
+            }
+        }
+
+        var v6 = ReadTable((IntPtr buf, int declared) =>
+        {
+            int d = declared;
+            return GetExtendedTcpTable(buf, ref d, false, AF_INET6, TCP_TABLE_OWNER_PID_ALL, 0);
+        }, 60);
+        if (v6 != null)
+        {
+            int count = BitConverter.ToInt32(v6, 0);
+            for (int i = 0; i < count; i++)
+            {
+                int off = 4 + i * 60;
+                if (off + 60 > v6.Length) break;
+                int pid = BitConverter.ToInt32(v6, off + 56);
+                if (pid <= 0) continue;
+                list.Add((pid, BitConverter.ToInt32(v6, off), NetworkPort(v6, off + 20), NetworkPort(v6, off + 44)));
+            }
+        }
+        return list;
+    }
     // MIB table ports are stored in network byte order.
     private static int NetworkPort(byte[] buffer, int offset) =>
         PortFromNetwork(BitConverter.ToInt32(buffer, offset));

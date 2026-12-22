@@ -129,6 +129,8 @@ public partial class LiveView : UserControl
         long session = snapshot.SessionRx + snapshot.SessionTx;
         if (SessionTotal != null) SessionTotal.Text = ByteFormat.Format(session);
         if (SessionSplit != null) SessionSplit.Text = $"↓ {ByteFormat.Format(snapshot.SessionRx)} · ↑ {ByteFormat.Format(snapshot.SessionTx)}";
+        if (UnattributedRate != null) UnattributedRate.Text = ByteFormat.Speed(snapshot.UnattributedRx + snapshot.UnattributedTx);
+        if (AttributionText != null) AttributionText.Text = snapshot.Mode == CollectionMode.Enhanced ? "精确统计（ETW）" : $"归属率 {snapshot.Coverage:P0}";
 
         if (snapshot.Time.Second % 5 == 0 || TodayTotal?.Text == "0 B")
         {
@@ -148,9 +150,7 @@ public partial class LiveView : UserControl
             if (TodayTotal != null) TodayTotal.Text = ByteFormat.Format(todayRx + todayTx);
             if (TodaySplit != null) TodaySplit.Text = $"↓ {ByteFormat.Format(todayRx)} · ↑ {ByteFormat.Format(todayTx)}";
 
-            var (mRx, mTx) = App.Instance.Store.GetMonthTotals(now);
-            if (MonthTotal != null) MonthTotal.Text = ByteFormat.Format(mRx + mTx);
-            if (MonthSplit != null) MonthSplit.Text = $"↓ {ByteFormat.Format(mRx)} · ↑ {ByteFormat.Format(mTx)}";
+            // Month totals stay in the footer/statistics page; the 5th card now shows attribution quality.
         }
         catch
         {
@@ -202,4 +202,3 @@ public partial class LiveView : UserControl
         if (EmptyHint != null) EmptyHint.Visibility = _rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 }
-

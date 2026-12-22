@@ -31,6 +31,13 @@ public sealed class SampleSnapshot
     public required long SessionTx { get; init; }
     public string? Warning { get; init; }
 
+    /// <summary>Bytes the estimator could not pin to any socket (only meaningful in standard mode).</summary>
+    public long UnattributedRx { get; init; }
+    public long UnattributedTx { get; init; }
+
+    /// <summary>0..1 share of the system delta that was attributed to processes.</summary>
+    public double Coverage { get; init; } = 1;
+
     public static SampleSnapshot Empty(CollectionMode mode) => new()
     {
         Time = DateTime.Now,
@@ -238,8 +245,8 @@ public sealed class TrafficService : IDisposable
 
         var (rx, tx, connRx, connTx) = _etw!.TakeDetailed();
         // ETW reports pids that may already have exited between the write and the read.
-        foreach (var stale in rx.Keys.Where(k => !ProcessExists(k)).ToList()) rx.Remove(stale);
-        foreach (var stale in tx.Keys.Where(k => !ProcessExists(k)).ToList()) tx.Remove(stale);
+        if (!App.Instance.Settings.DebugMode) foreach (var stale in rx.Keys.Where(k => !ProcessExists(k)).ToList()) rx.Remove(stale);
+        if (!App.Instance.Settings.DebugMode) foreach (var stale in tx.Keys.Where(k => !ProcessExists(k)).ToList()) tx.Remove(stale);
         tx = AttributeProxyTraffic(ref rx, tx, connRx, connTx);
         var pids = new HashSet<int>(rx.Keys);
         pids.UnionWith(tx.Keys);
@@ -405,8 +412,8 @@ public sealed class TrafficService : IDisposable
         {
             // The heuristic spreads system counters over socket owners; entries for processes that
             // have already exited must be dropped (they show up as "PID xxxx" that task manager
-            // cannot find, which looks like a bug).
-            if (!ProcessExists(pid)) continue;
+            // cannot find, which looks like a bug) unless debug mode asks to keep them.
+            if (!ProcessExists(pid) && !App.Instance.Settings.DebugMode) continue;
             var identity = _catalog.Resolve(pid);
             var totals = _running.GetOrAdd(pid, _ => new RunningTotals());
             if (totals.StartTime != identity.StartTime) totals.Reset(identity.StartTime);
@@ -425,7 +432,7 @@ public sealed class TrafficService : IDisposable
         {
             if (delta.ContainsKey(pid)) continue;
             if (views.Count >= 300) break;
-            if (!ProcessExists(pid)) continue;
+            if (!ProcessExists(pid) && !App.Instance.Settings.DebugMode) continue;
             var identity = _catalog.Resolve(pid);
             views.Add(new ProcessSampleView(pid, AppIdentityResolver.Instance.Resolve(pid).DisplayName, identity.ExePath, identity.StartTime, 0, 0, totals.Rx, totals.Tx, identity.ExePath.Length > 0));
         }
@@ -433,7 +440,7 @@ public sealed class TrafficService : IDisposable
         // Forget totals for processes that no longer exist so they stop being reported.
         foreach (var pid in _running.Keys.ToList())
         {
-            if (!ProcessExists(pid)) _running.TryRemove(pid, out _);
+            if (!ProcessExists(pid) && !App.Instance.Settings.DebugMode) _running.TryRemove(pid, out _);
         }
 
         SessionRx += (long)totalRx;
@@ -453,7 +460,12 @@ public sealed class TrafficService : IDisposable
             TotalTx = (long)totalTx,
             SessionRx = SessionRx,
             SessionTx = SessionTx,
-            Warning = Mode == CollectionMode.Standard ? "标准模式：字节为估算值（未提权无法获取精确的按进程字节数）" : null,
+            Warning = Mode == CollectionMode.Standard
+                ? $"标准模式：按连接活跃度估算（已归属 {_heuristic!.Coverage:P0}），未提权无法获取精确的按进程字节数"
+                : null,
+            UnattributedRx = _heuristic?.UnattributedRx ?? 0,
+            UnattributedTx = _heuristic?.UnattributedTx ?? 0,
+            Coverage = _heuristic?.Coverage ?? 1,
         };
     }
 
@@ -467,6 +479,13 @@ public sealed class TrafficService : IDisposable
     }
 
     /// <summary>Cheap existence check used to hide exited processes from the live list.</summary>
+    /// <summary>Debug mode keeps rows for exited processes so attribution problems are visible.</summary>
+    public void ClearDebugRows()
+    {
+        if (App.Instance.Settings.DebugMode) return;
+        _running.Clear();
+    }
+
     private static bool ProcessExists(int pid)
     {
         if (pid <= 0) return false;

@@ -53,6 +53,9 @@ public partial class App : Application
 
     public Services.NetCapture.CertificateAuthority CertificateAuthority { get; private set; } = null!;
 
+    /// <summary>True when no writable database could be opened; history lives in memory only.</summary>
+    public bool StorageUnavailable { get; private set; }
+
     /// <summary>On-disk NetNoder history powering the 观测记录 page.</summary>
     public Services.NodeHistoryStore? NodeHistory { get; private set; }
 
@@ -275,7 +278,31 @@ public partial class App : Application
         {
             db = TryOpenDatabase(Path.Combine(Path.GetTempPath(), "netpulse.db"));
         }
-        Db = db ?? throw new InvalidOperationException("无法打开本地数据库，NetToolkits 需要写入 " + Settings.Root);
+        if (db == null)
+        {
+            // Storage is unavailable (permissions, full disk, managed device). Monitoring can still
+            // keep running, so warn and continue instead of refusing to start. The temp profile is
+            // tried first, then a session-only file next to the data directory.
+            string fallback = Path.Combine(Path.GetTempPath(), "NetToolkits", "netpulse.db");
+            db = TryOpenDatabase(fallback);
+            if (db == null)
+            {
+                Log("no writable database; history will not be persisted");
+                StorageUnavailable = true;
+                db = TryOpenDatabase(Path.Combine(Settings.Root, "netpulse-session-" + Environment.ProcessId + ".db"));
+                if (db == null)
+                {
+                    // Nothing is writable: open an in-process SQLite database so the UI still runs.
+                    db = new Database("file::memory:?cache=shared", skipProbe: true);
+                    Log("storage fully unavailable; running entirely in memory");
+                }
+            }
+            else
+            {
+                Log("using fallback database: " + fallback);
+            }
+        }
+        Db = db;
         Store = new TrafficStore(Db);
         Log("database ready: " + Settings.DatabasePath);
 

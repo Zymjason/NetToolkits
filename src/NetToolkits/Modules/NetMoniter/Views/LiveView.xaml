@@ -45,18 +45,18 @@
                     <TextBlock x:Name="SessionSplit" Text="↓ 0 B · ↑ 0 B" Style="{StaticResource Muted}" Margin="0,4,0,0"/>
                 </StackPanel>
             </Border>
-            <Border Grid.Column="6" Style="{StaticResource Card}">
+            <Border Grid.Column="6" Style="{StaticResource Card}" ToolTip="这一秒里没有任何已知连接能解释的字节（例如系统服务、短连接、回环流量）。标准模式下这部分只计入总量，不摊给具体进程。">
                 <StackPanel>
-                    <TextBlock Text="今日累计" Style="{StaticResource CardTitle}"/>
-                    <TextBlock x:Name="TodayTotal" Text="0 B" Style="{StaticResource CardValue}" FontSize="20"/>
-                    <TextBlock x:Name="TodaySplit" Text="↓ 0 B · ↑ 0 B" Style="{StaticResource Muted}" Margin="0,4,0,0"/>
+                    <TextBlock Text="未归属流量" Style="{StaticResource CardTitle}"/>
+                    <TextBlock x:Name="UnattributedRate" Text="0 B/s" Style="{StaticResource CardValue}" Foreground="{StaticResource MutedBrush}" FontSize="20"/>
+                    <TextBlock x:Name="AttributionText" Text="归属率 100%" Style="{StaticResource Muted}" Margin="0,4,0,0"/>
                 </StackPanel>
             </Border>
             <Border Grid.Column="8" Style="{StaticResource Card}">
                 <StackPanel>
-                    <TextBlock Text="本月累计" Style="{StaticResource CardTitle}"/>
-                    <TextBlock x:Name="MonthTotal" Text="0 B" Style="{StaticResource CardValue}" FontSize="20"/>
-                    <TextBlock x:Name="MonthSplit" Text="↓ 0 B · ↑ 0 B" Style="{StaticResource Muted}" Margin="0,4,0,0"/>
+                    <TextBlock Text="今日累计" Style="{StaticResource CardTitle}"/>
+                    <TextBlock x:Name="TodayTotal" Text="0 B" Style="{StaticResource CardValue}" FontSize="20"/>
+                    <TextBlock x:Name="TodaySplit" Text="↓ 0 B · ↑ 0 B" Style="{StaticResource Muted}" Margin="0,4,0,0"/>
                 </StackPanel>
             </Border>
         </Grid>
