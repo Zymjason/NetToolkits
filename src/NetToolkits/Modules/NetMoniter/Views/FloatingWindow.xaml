@@ -7,7 +7,7 @@
         WindowStartupLocation="Manual"
         FontFamily="Microsoft YaHei UI"
         UseLayoutRounding="True"
-        Icon="../Assets/app.ico">
+        Icon="/NetToolkits;component/Assets/app.ico">
     <Border x:Name="Shell" CornerRadius="12" BorderThickness="1" Margin="6"
             Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource LineBrush}"
             MouseLeftButtonDown="OnShellMouseDown">

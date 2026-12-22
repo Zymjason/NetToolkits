@@ -4,7 +4,7 @@
         Title="GitHub 授权" Width="560" Height="380" WindowStartupLocation="CenterOwner"
         WindowStyle="None" ResizeMode="NoResize" Background="{DynamicResource BgBrush}"
         Foreground="{DynamicResource TextBrush}" FontFamily="Microsoft YaHei UI" UseLayoutRounding="True"
-        Icon="../Assets/app.ico">
+        Icon="/NetToolkits;component/Assets/app.ico">
     <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="10" Background="{DynamicResource BgBrush}">
         <Grid Margin="1">
             <Grid.RowDefinitions>

@@ -119,6 +119,15 @@ public partial class SettingsView : UserControl
         }
         OnRestartRequested?.Invoke(mode);
         SyncModeRadios();
+        // Explain a failed switch instead of silently staying on the previous mode.
+        var traffic = App.Instance.Traffic;
+        if (mode == CollectionMode.Enhanced && traffic.Mode != CollectionMode.Enhanced)
+        {
+            MessageBox.Show(Window.GetWindow(this),
+                "无法启用增强模式：" + (traffic.LastError ?? traffic.EtwState) +
+                "\n\n可尝试：点击左下角「以管理员身份重启」，或检查安全软件是否拦截了 ETW 内核网络会话。",
+                "NetToolkits", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
 
     private void OnStartElevated(object sender, RoutedEventArgs e)

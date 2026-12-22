@@ -157,7 +157,15 @@ public partial class App : Application
 
     private System.Windows.Forms.NotifyIcon? _tray;
     private FloatingWindow? _floating;
-    private AboutWindow? _about;
+    /// <summary>In-shell About page, created on first use and then kept alive.</summary>
+    public AboutWindow? AboutPage { get; private set; }
+
+    /// <summary>Creates the About page once (it reads dependency versions on construction).</summary>
+    public AboutWindow CreateAboutPage()
+    {
+        AboutPage ??= new AboutWindow();
+        return AboutPage;
+    }
 
     public event EventHandler<string>? ModuleChanged;
 
@@ -299,16 +307,11 @@ public partial class App : Application
         gate.ShowDialog();
     }
 
+    /// <summary>Routes the shell to the About page.</summary>
     public void ShowAbout()
     {
-        if (_about != null && _about.IsVisible)
-        {
-            _about.Activate();
-            return;
-        }
-        _about = new AboutWindow { Owner = MainWindow };
-        _about.Closed += (_, _) => _about = null;
-        _about.Show();
+        (MainWindow as MainWindow)?.EnsureAboutPage();
+        (MainWindow as MainWindow)?.ShowAboutPage();
     }
 
     public void ShowModule(string module)

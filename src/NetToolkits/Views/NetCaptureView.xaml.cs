@@ -105,12 +105,14 @@ public partial class NetCaptureView : UserControl
     {
         if (ExchangeGrid.SelectedItem is not HttpExchange exchange)
         {
-            RequestHeaders.Text = ResponseHeaders.Text = TlsInfo.Text = string.Empty;
+            RequestHeaders.Text = ResponseHeaders.Text = RequestBody.Text = ResponseBody.Text = TlsInfo.Text = string.Empty;
             return;
         }
         RequestHeaders.Text = exchange.RequestHeaders;
         ResponseHeaders.Text = exchange.ResponseHeaders;
-        TlsInfo.Text = exchange.TlsInfo;
+        RequestBody.Text = string.IsNullOrEmpty(exchange.RequestBody) ? "（无请求体）" : exchange.RequestBody;
+        ResponseBody.Text = string.IsNullOrEmpty(exchange.ResponseBody) ? "（无响应体）" : exchange.ResponseBody;
+        TlsInfo.Text = exchange.TlsInfo + (string.IsNullOrEmpty(exchange.ContentType) ? string.Empty : " · " + exchange.ContentType);
     }
 
     // ---------------- HTTPS inspection ----------------
@@ -206,8 +208,21 @@ public partial class NetCaptureView : UserControl
         {
             startedDateTime = exchange.Time.ToUniversalTime().ToString("o"),
             time = 0,
-            request = new { method = exchange.Method, url = $"https://{exchange.Host}{exchange.Path}", headersText = exchange.RequestHeaders },
-            response = new { status = exchange.Status, headersText = exchange.ResponseHeaders },
+            request = new
+            {
+                method = exchange.Method,
+                url = $"https://{exchange.Host}{exchange.Path}",
+                headersText = exchange.RequestHeaders,
+                bodySize = exchange.RequestLength,
+                postData = new { mimeType = exchange.ContentType, text = exchange.RequestBody },
+            },
+            response = new
+            {
+                status = exchange.Status,
+                headersText = exchange.ResponseHeaders,
+                bodySize = exchange.ResponseLength,
+                content = new { mimeType = exchange.ContentType, size = exchange.ResponseLength, text = exchange.ResponseBody },
+            },
             _tls = exchange.TlsInfo,
         }).ToList();
 

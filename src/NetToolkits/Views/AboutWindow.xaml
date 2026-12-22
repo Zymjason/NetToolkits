@@ -1,28 +1,17 @@
-<Window x:Class="NetToolkits.Views.AboutWindow"
+<UserControl x:Class="NetToolkits.Views.AboutWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="关于 NetToolkits" Width="820" Height="700" MinWidth="640" MinHeight="500"
-        WindowStartupLocation="CenterOwner" WindowStyle="None" ResizeMode="CanResize"
-        Background="{DynamicResource BgBrush}" Foreground="{DynamicResource TextBrush}"
+        Background="Transparent" Foreground="{DynamicResource TextBrush}"
         FontFamily="Microsoft YaHei UI" UseLayoutRounding="True" SnapsToDevicePixels="True"
-        Icon="../Assets/app.ico">
-    <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="10" Background="{DynamicResource BgBrush}">
-        <Grid Margin="1">
+        x:Name="Root">
+    <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="10" Background="{DynamicResource PanelBrush}">
+        <Grid>
             <Grid.RowDefinitions>
-                <RowDefinition Height="52"/>
                 <RowDefinition Height="*"/>
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
-            <Grid Grid.Row="0" Background="{DynamicResource SidebarBrush}" MouseLeftButtonDown="OnHeaderMouseDown">
-                <StackPanel Orientation="Horizontal" Margin="20,0,0,0" VerticalAlignment="Center">
-                    <TextBlock Text="关于 NetToolkits" FontSize="16" FontWeight="SemiBold"/>
-                </StackPanel>
-                <Button Content="✕" HorizontalAlignment="Right" Width="34" Height="28" Margin="0,0,10,0"
-                        Style="{StaticResource FlatButton}" Padding="0" Click="OnCloseClick"/>
-            </Grid>
-
-            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="22,16">
+            <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" Padding="22,16">
                 <StackPanel>
                     <StackPanel Orientation="Horizontal">
                         <Border Width="56" Height="56" CornerRadius="14" Background="{DynamicResource SelectedBrush}">
@@ -113,16 +102,15 @@
                 </StackPanel>
             </ScrollViewer>
 
-            <Border Grid.Row="2" Padding="22,12,22,16" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0">
+            <Border Grid.Row="1" Padding="22,12,22,16" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0">
                 <Grid>
                     <TextBlock x:Name="FooterLine" Style="{StaticResource Muted}" VerticalAlignment="Center" FontSize="11"
                                Text="所有数据默认保存在本机，不上传任何浏览内容。"/>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                        <Button Content="复制诊断信息" Style="{StaticResource FlatButton}" Padding="12,8" Margin="0,0,8,0" Click="OnCopyDiagnostics"/>
-                        <Button Content="关闭" Style="{StaticResource PrimaryButton}" Padding="18,8" Click="OnCloseClick"/>
+                        <Button Content="复制诊断信息" Style="{StaticResource FlatButton}" Padding="12,8" Click="OnCopyDiagnostics"/>
                     </StackPanel>
                 </Grid>
             </Border>
         </Grid>
     </Border>
-</Window>
+</UserControl>

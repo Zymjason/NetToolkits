@@ -4,7 +4,7 @@
         Title="提交到数据仓库" Width="720" Height="640" MinWidth="560" MinHeight="480"
         WindowStartupLocation="CenterOwner" WindowStyle="None" ResizeMode="CanResize"
         Background="{DynamicResource BgBrush}" Foreground="{DynamicResource TextBrush}"
-        FontFamily="Microsoft YaHei UI" UseLayoutRounding="True" Icon="../Assets/app.ico">
+        FontFamily="Microsoft YaHei UI" UseLayoutRounding="True" Icon="/NetToolkits;component/Assets/app.ico">
     <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="10" Background="{DynamicResource BgBrush}">
         <Grid Margin="1">
             <Grid.RowDefinitions>

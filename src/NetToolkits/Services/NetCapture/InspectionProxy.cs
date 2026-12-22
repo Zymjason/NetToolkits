@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Net;
 using System.Net.Sockets;
@@ -47,9 +48,20 @@ public sealed class HttpExchange
     public string TlsInfo { get; set; } = "";
     public int ProcessId { get; set; }
 
+    /// <summary>Decoded request body preview (truncated, text only).</summary>
+    public string RequestBody { get; set; } = "";
+
+    /// <summary>Decoded response body preview (truncated, text only).</summary>
+    public string ResponseBody { get; set; } = "";
+
+    public string ContentType { get; set; } = "";
+    public int RequestLength { get; set; }
+    public int ResponseLength { get; set; }
+
     public string Title => $"{Method} {Host}{Path}";
     public string StatusText => Status > 0 ? Status.ToString() : "-";
     public string TimeText => Time.ToString("HH:mm:ss");
+    public string LengthText => ByteFormat.Format(ResponseLength);
 }
 
 /// <summary>
@@ -120,7 +132,10 @@ public sealed class CertificateAuthority
     {
         if (_leafCache.TryGetValue(host, out var cached)) return cached;
         var root = EnsureCreated();
-        using var rsa = RSA.Create(2048);
+        // The leaf must hold a *persisted* CNG key: SslStream refuses certificates whose key is
+        // ephemeral ("the platform does not support ephemeral keys").
+        var rsa = new RSACng();
+        rsa.KeySize = 2048;
         var request = new CertificateRequest($"CN={host}", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         var san = new SubjectAlternativeNameBuilder();
         if (IPAddress.TryParse(host, out var ip)) san.AddIpAddress(ip);
@@ -135,6 +150,9 @@ public sealed class CertificateAuthority
         RandomNumberGenerator.Fill(serial);
         using var issued = request.Create(root, DateTimeOffset.Now.AddDays(-1), DateTimeOffset.Now.AddMonths(13), serial);
         var leaf = issued.CopyWithPrivateKey(rsa);
+        // Keep the key alive in a persisted container for the lifetime of the process.
+        leaf = new X509Certificate2(leaf.Export(X509ContentType.Pfx), (string?)null,
+            X509KeyStorageFlags.UserKeySet | X509KeyStorageFlags.PersistKeySet | X509KeyStorageFlags.Exportable);
         _leafCache[host] = leaf;
         return leaf;
     }
@@ -281,22 +299,31 @@ public sealed class InspectionProxy : IDisposable
                     {
                         ServerCertificate = leaf,
                         ClientCertificateRequired = false,
+                        // HTTP/1.1 only: the recorder parses one request at a time.
+                        ApplicationProtocols = new List<SslApplicationProtocol> { SslApplicationProtocol.Http11 },
                         EnabledSslProtocols = System.Security.Authentication.SslProtocols.Tls12
                                               | System.Security.Authentication.SslProtocols.Tls13,
                     }, token);
                 }
-                catch
+                catch (Exception ex)
                 {
+                    App.Log("proxy: client TLS failed for " + host + ": " + ex.GetType().Name + " " + ex.Message);
                     return; // Client refused the leaf (pinning or user cancelled).
                 }
-
                 using var upstreamTls = new SslStream(await ConnectUpstreamAsync(host, port, token), leaveInnerStreamOpen: false);
                 try
                 {
-                    await upstreamTls.AuthenticateAsClientAsync(host);
+                    var clientOptions = new SslClientAuthenticationOptions
+                    {
+                        TargetHost = host,
+                        ApplicationProtocols = new List<SslApplicationProtocol> { SslApplicationProtocol.Http11 },
+                        RemoteCertificateValidationCallback = (_, _, _, _) => true,
+                    };
+                    await upstreamTls.AuthenticateAsClientAsync(clientOptions, token);
                 }
-                catch
+                catch (Exception ex)
                 {
+                    App.Log("proxy: upstream TLS failed for " + host + ": " + ex.GetType().Name + " " + ex.Message);
                     return;
                 }
 
@@ -308,14 +335,16 @@ public sealed class InspectionProxy : IDisposable
                     if (parts.Length < 3) break;
                     string innerHeaders = await inner.ReadHeadersAsync(token);
                     int length = ParseContentLength(innerHeaders);
-                    if (length > 0) await inner.SkipAsync(length, token);
-                    var response = await ForwardAsync(upstreamTls, innerHeaders, parts, host, port, token);
+                    byte[] requestBody = length > 0 ? await inner.ReadBytesAsync(length, token) : Array.Empty<byte>();
+                    var response = await ForwardAsync(upstreamTls, innerHeaders, parts, host, port, token, requestBody);
                     string responseHeaders = response.headerText;
                     int responseLength = response.contentLength;
                     byte[] head = Encoding.UTF8.GetBytes($"HTTP/1.1 {response.status} {response.reason}\r\n{responseHeaders}\r\n");
                     await tlsIn.WriteAsync(head, token);
                     await tlsIn.FlushAsync(token);
-                    if (responseLength > 0) await CopyAsync(upstreamTls, tlsIn, responseLength, token);
+                    byte[] responseBody = responseLength > 0
+                        ? await CopyAsync(upstreamTls, tlsIn, responseLength, token)
+                        : Array.Empty<byte>();
 
                     var exchange = new HttpExchange
                     {
@@ -326,6 +355,11 @@ public sealed class InspectionProxy : IDisposable
                         RequestHeaders = Shorten(innerHeaders),
                         ResponseHeaders = Shorten(responseHeaders),
                         TlsInfo = $"TLS {tlsIn.SslProtocol}",
+                        RequestLength = requestBody.Length,
+                        ResponseLength = responseBody.Length,
+                        ContentType = ExtractHeader(responseHeaders, "Content-Type") ?? string.Empty,
+                        RequestBody = Decode(requestBody, ExtractHeader(innerHeaders, "Content-Encoding")),
+                        ResponseBody = Decode(responseBody, ExtractHeader(responseHeaders, "Content-Encoding")),
                     };
                     _exchanges.Enqueue(exchange);
                     while (_exchanges.Count > 200) _exchanges.TryDequeue(out _);
@@ -342,14 +376,19 @@ public sealed class InspectionProxy : IDisposable
             string plainHost = hostColon > 0 ? hostHeader[..hostColon] : hostHeader;
             if (hostColon > 0 && int.TryParse(hostHeader[(hostColon + 1)..], out int parsedPort)) httpPort = parsedPort;
             if (contentLength > 0) await reader.SkipAsync(contentLength, token);
+            byte[] plainRequestBody = contentLength > 0
+                ? await reader.ReadBytesAsync(contentLength, token)
+                : Array.Empty<byte>();
 
             using var upstream = await ConnectUpstreamAsync(plainHost, httpPort, token);
             var parts2 = new[] { method, target, version };
-            var result = await ForwardAsync(upstream, headers, parts2, plainHost, httpPort, token);
+            var result = await ForwardAsync(upstream, headers, parts2, plainHost, httpPort, token, plainRequestBody);
             byte[] head2 = Encoding.UTF8.GetBytes($"HTTP/1.1 {result.status} {result.reason}\r\n{result.headerText}\r\n");
             await stream.WriteAsync(head2, token);
             await stream.FlushAsync(token);
-            if (result.contentLength > 0) await CopyAsync(upstream, stream, result.contentLength, token);
+            byte[] plainResponseBody = result.contentLength > 0
+                ? await CopyAsync(upstream, stream, result.contentLength, token)
+                : Array.Empty<byte>();
 
             var plainExchange = new HttpExchange
             {
@@ -360,6 +399,11 @@ public sealed class InspectionProxy : IDisposable
                 RequestHeaders = Shorten(headers),
                 ResponseHeaders = Shorten(result.headerText),
                 TlsInfo = "HTTP 明文",
+                RequestLength = plainRequestBody.Length,
+                ResponseLength = plainResponseBody.Length,
+                ContentType = ExtractHeader(result.headerText, "Content-Type") ?? string.Empty,
+                RequestBody = Decode(plainRequestBody, ExtractHeader(headers, "Content-Encoding")),
+                ResponseBody = Decode(plainResponseBody, ExtractHeader(result.headerText, "Content-Encoding")),
             };
             _exchanges.Enqueue(plainExchange);
             while (_exchanges.Count > 200) _exchanges.TryDequeue(out _);
@@ -375,7 +419,8 @@ public sealed class InspectionProxy : IDisposable
     }
 
     private static async Task<(string headerText, int status, string reason, int contentLength, bool closeAfter)>
-        ForwardAsync(Stream upstream, string headers, string[] parts, string host, int port, CancellationToken token)
+        ForwardAsync(Stream upstream, string headers, string[] parts, string host, int port, CancellationToken token,
+            byte[]? requestBody = null)
     {
         var sb = new StringBuilder();
         sb.Append(parts[0]).Append(' ').Append(parts[1]).Append(' ').Append("HTTP/1.1\r\n");
@@ -387,7 +432,19 @@ public sealed class InspectionProxy : IDisposable
         sb.Append("\r\n");
         byte[] requestBytes = Encoding.UTF8.GetBytes(sb.ToString());
         await upstream.WriteAsync(requestBytes, token);
+        if (requestBody is { Length: > 0 })
+        {
+            await upstream.WriteAsync(requestBody, token);
+        }
         await upstream.FlushAsync(token);
+
+        var response = await ReadResponseAsync(upstream, token);
+        return response;
+    }
+
+    private static async Task<(string headerText, int status, string reason, int contentLength, bool closeAfter)>
+        ReadResponseAsync(Stream upstream, CancellationToken token)
+    {
 
         var reader = new BufferedReader(upstream);
         string? statusLine = await reader.ReadLineAsync(token);
@@ -407,9 +464,13 @@ public sealed class InspectionProxy : IDisposable
         return (responseHeaders, status, reason, ParseContentLength(responseHeaders), closeAfter);
     }
 
-    private static async Task CopyAsync(Stream from, Stream to, int length, CancellationToken token)
+    /// <summary>Forwards a body while keeping a copy for the UI (capped so memory stays bounded).</summary>
+    private const int MaxBodyCapture = 512 * 1024;
+
+    private static async Task<byte[]> CopyAsync(Stream from, Stream to, int length, CancellationToken token)
     {
         var buffer = new byte[Math.Min(65536, Math.Max(1, length))];
+        using var captured = new MemoryStream();
         int remaining = length;
         while (remaining > 0)
         {
@@ -417,8 +478,13 @@ public sealed class InspectionProxy : IDisposable
             if (read <= 0) break;
             await to.WriteAsync(buffer.AsMemory(0, read), token);
             await to.FlushAsync(token);
+            if (captured.Length < MaxBodyCapture)
+            {
+                captured.Write(buffer, 0, Math.Min(read, MaxBodyCapture - (int)captured.Length));
+            }
             remaining -= read;
         }
+        return captured.ToArray();
     }
 
     private static string? ExtractHeader(string headers, string name)
@@ -442,6 +508,66 @@ public sealed class InspectionProxy : IDisposable
     }
 
     private static string Shorten(string headers) => headers.Length > 3000 ? headers[..3000] + "\n…" : headers;
+
+    /// <summary>
+    /// Turns a captured body into a readable preview: gzip/deflate/br are decoded, text bodies are
+    /// shown as UTF-8, everything else falls back to a hex dump.
+    /// </summary>
+    private static string Decode(byte[] body, string? contentEncoding)
+    {
+        if (body.Length == 0) return string.Empty;
+        try
+        {
+            if (!string.IsNullOrEmpty(contentEncoding))
+            {
+                string encoding = contentEncoding.ToLowerInvariant();
+                using var input = new MemoryStream(body);
+                Stream? decompressor = encoding.Contains("gzip") ? new GZipStream(input, CompressionMode.Decompress)
+                    : encoding.Contains("deflate") ? new DeflateStream(input, CompressionMode.Decompress)
+                    : encoding.Contains("br") ? new BrotliStream(input, CompressionMode.Decompress)
+                    : null;
+                if (decompressor != null)
+                {
+                    using (decompressor)
+                    {
+                        using var output = new MemoryStream();
+                        decompressor.CopyTo(output);
+                        body = output.ToArray();
+                    }
+                }
+            }
+
+            int limit = Math.Min(body.Length, 4096);
+            int textBytes = 0;
+            for (int i = 0; i < limit; i++)
+            {
+                byte b = body[i];
+                if (b == 9 || b == 10 || b == 13 || (b >= 32 && b < 127) || b >= 0xC0) textBytes++;
+            }
+            bool isText = limit == 0 || textBytes >= limit * 0.85;
+            if (isText)
+            {
+                int take = Math.Min(body.Length, 64 * 1024);
+                string text = Encoding.UTF8.GetString(body, 0, take);
+                return body.Length > take ? text + Environment.NewLine + "…（已截断）" : text;
+            }
+
+            var sb = new StringBuilder();
+            int hexLimit = Math.Min(body.Length, 2048);
+            for (int i = 0; i < hexLimit; i += 16)
+            {
+                sb.Append(i.ToString("X6")).Append("  ");
+                for (int j = 0; j < 16 && i + j < hexLimit; j++) sb.Append(body[i + j].ToString("X2")).Append(' ');
+                sb.AppendLine();
+            }
+            if (body.Length > hexLimit) sb.AppendLine("…（共 " + body.Length + " 字节，仅显示前 " + hexLimit + " 字节）");
+            return sb.ToString();
+        }
+        catch (Exception ex)
+        {
+            return "（无法解码正文：" + ex.GetType().Name + "）";
+        }
+    }
 
     public void Dispose()
     {
@@ -500,6 +626,22 @@ internal sealed class BufferedReader
         return sb.ToString();
     }
 
+    /// <summary>Reads exactly <paramref name="length"/> bytes (or less at end of stream).</summary>
+    public async Task<byte[]> ReadBytesAsync(int length, CancellationToken token)
+    {
+        var data = new byte[length];
+        int read = 0;
+        while (read < length)
+        {
+            int got = await _stream.ReadAsync(data.AsMemory(read, length - read), token);
+            if (got <= 0) break;
+            read += got;
+        }
+        if (read == length) return data;
+        var trimmed = new byte[read];
+        Array.Copy(data, trimmed, read);
+        return trimmed;
+    }
     public async Task SkipAsync(int length, CancellationToken token)
     {
         var buffer = new byte[Math.Min(65536, Math.Max(1, length))];

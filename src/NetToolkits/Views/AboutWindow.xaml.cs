@@ -5,6 +5,7 @@ using System.Linq;
 using System.Reflection;
 using System.Text;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using NetToolkits.Modules.NetMoniter.Native;
 
@@ -15,7 +16,7 @@ public sealed record UsageStep(string Index, string Text);
 public sealed record DependencyInfo(string Name, string Version, string License, string Note);
 
 /// <summary>Version, module list, dependency licences, project links and reusable diagnostics.</summary>
-public partial class AboutWindow : Window
+public partial class AboutWindow : UserControl
 {
     private const string Repo = "https://github.com/Zymjason/NetToolkits";
     private const string DataRepo = "https://github.com/Zymjason/NetToolkits-data";
@@ -85,13 +86,6 @@ public partial class AboutWindow : Window
         sb.AppendLine("DPI: " + (System.Windows.Media.VisualTreeHelper.GetDpi(Application.Current.MainWindow).PixelsPerInchX));
         return sb.ToString().TrimEnd();
     }
-
-    private void OnHeaderMouseDown(object sender, MouseButtonEventArgs e)
-    {
-        if (e.ButtonState == MouseButtonState.Pressed) { try { DragMove(); } catch { } }
-    }
-
-    private void OnCloseClick(object sender, RoutedEventArgs e) => Close();
 
     private void OnCopyDiagnostics(object sender, RoutedEventArgs e)
     {

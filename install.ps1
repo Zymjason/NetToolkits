@@ -51,7 +51,7 @@ if ($Uninstall) {
 
 Write-Host "==> Installing NetToolkits" -ForegroundColor Cyan
 if (-not $Package) {
-    $local = Join-Path $PSScriptRoot "NetToolkits-0.1.0-beta-portable.zip"
+    $local = Join-Path $PSScriptRoot "NetToolkits-0.1.1-beta-portable.zip"
     if (Test-Path -LiteralPath $local) {
         $Package = $local
     } else {

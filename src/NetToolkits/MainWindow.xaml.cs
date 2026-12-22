@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Controls;
 using System.Windows.Media;
 using NetToolkits.Controls;
 using NetToolkits.Modules.NetMoniter.Native;
@@ -68,6 +69,7 @@ public partial class MainWindow : Window
         SettingsPanel.Settings = App.Instance.Settings;
         SettingsPanel.OnRestartRequested += RestartWithMode;
         AlertsPanel.Attach(App.Instance.Settings);
+        ApplySidebarState(App.Instance.Settings.SidebarCollapsed);
 
         App.Instance.Traffic.Sample += OnSample;
         App.Instance.Traffic.StatusChanged += OnStatus;
@@ -97,6 +99,11 @@ public partial class MainWindow : Window
         else if (e.Key == Key.Escape && _fullScreen)
         {
             ToggleFullScreen();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.B && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            OnToggleSidebar(this, new RoutedEventArgs());
             e.Handled = true;
         }
     }
@@ -367,6 +374,11 @@ public partial class MainWindow : Window
         SettingsPanel.Visibility = tag == "settings" ? Visibility.Visible : Visibility.Collapsed;
         NoderPanel.Visibility = tag is "noder-check" or "noder-reports" ? Visibility.Visible : Visibility.Collapsed;
         CapturePanel.Visibility = tag is "capture-live" or "capture-https" ? Visibility.Visible : Visibility.Collapsed;
+        if (tag == "about") EnsureAboutPage();
+        if (App.Instance.AboutPage != null)
+        {
+            App.Instance.AboutPage.Visibility = tag == "about" ? Visibility.Visible : Visibility.Collapsed;
+        }
 
         switch (tag)
         {
@@ -416,18 +428,69 @@ public partial class MainWindow : Window
         Anim.FadeIn(PageHost);
     }
 
+    /// <summary>Collapses the sidebar to an icon-only rail and hides the mode card.</summary>
+    private void ApplySidebarState(bool collapsed)
+    {
+        SidebarColumn.Width = new GridLength(collapsed ? 64 : 212);
+        CollapseButton.Content = collapsed ? "▶" : "◀ 收起侧栏";
+        CollapseButton.ToolTip = collapsed ? "展开侧栏 (Ctrl+B)" : "收起侧栏 (Ctrl+B)";
+        ModuleLabel.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
+        ModeCard.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
+
+        foreach (var button in new[] { NavLive, NavStats, NavReports, NavAlerts, NavSettings, NavAbout,
+                     NavNoderCheck, NavNoderReports, NavCaptureLive, NavCaptureHttps })
+        {
+            button.Padding = collapsed ? new Thickness(11, 9, 11, 9) : new Thickness(14, 9, 14, 9);
+            button.Margin = collapsed ? new Thickness(8, 2, 8, 2) : new Thickness(10, 2, 10, 2);
+            if (button.Content is StackPanel panel)
+            {
+                // Keep only the glyph when collapsed, so the rail stays readable.
+                for (int i = 1; i < panel.Children.Count; i++)
+                {
+                    if (panel.Children[i] is UIElement label) label.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
+                }
+            }
+        }
+    }
+
+    private void OnToggleSidebar(object sender, RoutedEventArgs e)
+    {
+        bool collapsed = !App.Instance.Settings.SidebarCollapsed;
+        App.Instance.Settings.SidebarCollapsed = collapsed;
+        ApplySidebarState(collapsed);
+    }
+
+    internal void ShowAboutPage()
+    {
+        if (NavAbout != null) NavAbout.IsChecked = true;
+    }
+
+    /// <summary>Creates the About page on first display and adds it to the page host.</summary>
+    internal void EnsureAboutPage()
+    {
+        if (App.Instance.AboutPage != null) return;
+        var page = App.Instance.CreateAboutPage();
+        PageHost.Children.Add(page);
+    }
+
     private void OnNavChanged(object sender, RoutedEventArgs e)
     {
         if (LivePanel == null) return;
-        var tag = (NavLive.IsChecked == true ? "live"
-            : NavStats.IsChecked == true ? "stats"
-            : NavReports.IsChecked == true ? "reports"
-            : NavAlerts.IsChecked == true ? "alerts"
-            : NavNoderCheck.IsChecked == true ? "noder-check"
-            : NavNoderReports.IsChecked == true ? "noder-reports"
-            : NavCaptureLive.IsChecked == true ? "capture-live"
-            : NavCaptureHttps.IsChecked == true ? "capture-https"
-            : "settings");
+        // Drive the page from the clicked radio's Tag so a new entry never falls through to Settings.
+        var tag = (sender as System.Windows.Controls.RadioButton)?.Tag?.ToString();
+        if (string.IsNullOrEmpty(tag))
+        {
+            tag = (NavLive.IsChecked == true ? "live"
+                : NavStats.IsChecked == true ? "stats"
+                : NavReports.IsChecked == true ? "reports"
+                : NavAlerts.IsChecked == true ? "alerts"
+                : NavNoderCheck.IsChecked == true ? "noder-check"
+                : NavNoderReports.IsChecked == true ? "noder-reports"
+                : NavCaptureLive.IsChecked == true ? "capture-live"
+                : NavCaptureHttps.IsChecked == true ? "capture-https"
+                : NavAbout.IsChecked == true ? "about"
+                : "settings");
+        }
         ShowPage(tag);
     }
 

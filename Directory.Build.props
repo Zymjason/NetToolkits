@@ -10,12 +10,12 @@
         c  patch: bug fixes, UI / performance / wording polish
         -beta suffix: mandatory while a == 0 (test builds), forbidden from a >= 1
 
-    NetToolkits 0.1.0-beta ships three modules (NetMoniter, NetNoder, NetCapture).
+    NetToolkits 0.1.1-beta fixes the shell/NetCapture issues reported after 0.1.0 and ships three modules (NetMoniter, NetNoder, NetCapture).
   -->
   <PropertyGroup>
     <NetToolkitsMajor>0</NetToolkitsMajor>
     <NetToolkitsMinor>1</NetToolkitsMinor>
-    <NetToolkitsPatch>0</NetToolkitsPatch>
+    <NetToolkitsPatch>1</NetToolkitsPatch>
     <NetToolkitsIsBeta Condition="'$(NetToolkitsMajor)' == '0'">true</NetToolkitsIsBeta>
 
     <NetToolkitsVersion>$(NetToolkitsMajor).$(NetToolkitsMinor).$(NetToolkitsPatch)</NetToolkitsVersion>

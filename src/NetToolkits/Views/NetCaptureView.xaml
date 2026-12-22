@@ -80,17 +80,38 @@
                         <DataGridTextColumn Header="时间" Binding="{Binding TimeText}" Width="90"/>
                         <DataGridTextColumn Header="请求" Binding="{Binding Title}" Width="*"/>
                         <DataGridTextColumn Header="状态" Binding="{Binding StatusText}" Width="70"/>
+                        <DataGridTextColumn Header="大小" Binding="{Binding LengthText}" Width="90"/>
                     </DataGrid.Columns>
                 </DataGrid>
                 <Border Grid.Column="1" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1,0,0,0" Padding="12,10">
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
                         <StackPanel>
-                            <TextBlock Text="请求头" FontWeight="SemiBold" FontSize="12"/>
-                            <TextBlock x:Name="RequestHeaders" FontFamily="Consolas" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,10"
-                                       Foreground="{DynamicResource MutedBrush}"/>
-                            <TextBlock Text="响应头" FontWeight="SemiBold" FontSize="12"/>
-                            <TextBlock x:Name="ResponseHeaders" FontFamily="Consolas" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,10"
-                                       Foreground="{DynamicResource MutedBrush}"/>
+                            <TabControl>
+                                <TabItem Header="请求">
+                                    <StackPanel Margin="0,8,0,0">
+                                        <TextBlock Text="请求头" FontWeight="SemiBold" FontSize="12"/>
+                                        <TextBox x:Name="RequestHeaders" IsReadOnly="True" TextWrapping="Wrap" FontFamily="Consolas"
+                                                 FontSize="11" Height="120" Margin="0,4,0,10" VerticalScrollBarVisibility="Auto"
+                                                 Background="{DynamicResource InputBrush}" Foreground="{DynamicResource InputTextBrush}" BorderThickness="0"/>
+                                        <TextBlock Text="请求体（已解包）" FontWeight="SemiBold" FontSize="12"/>
+                                        <TextBox x:Name="RequestBody" IsReadOnly="True" TextWrapping="Wrap" FontFamily="Consolas"
+                                                 FontSize="11" Height="150" Margin="0,4,0,0" VerticalScrollBarVisibility="Auto"
+                                                 Background="{DynamicResource InputBrush}" Foreground="{DynamicResource InputTextBrush}" BorderThickness="0"/>
+                                    </StackPanel>
+                                </TabItem>
+                                <TabItem Header="响应">
+                                    <StackPanel Margin="0,8,0,0">
+                                        <TextBlock Text="响应头" FontWeight="SemiBold" FontSize="12"/>
+                                        <TextBox x:Name="ResponseHeaders" IsReadOnly="True" TextWrapping="Wrap" FontFamily="Consolas"
+                                                 FontSize="11" Height="120" Margin="0,4,0,10" VerticalScrollBarVisibility="Auto"
+                                                 Background="{DynamicResource InputBrush}" Foreground="{DynamicResource InputTextBrush}" BorderThickness="0"/>
+                                        <TextBlock Text="响应体（已解包，文本或十六进制）" FontWeight="SemiBold" FontSize="12"/>
+                                        <TextBox x:Name="ResponseBody" IsReadOnly="True" TextWrapping="Wrap" FontFamily="Consolas"
+                                                 FontSize="11" Height="150" Margin="0,4,0,0" VerticalScrollBarVisibility="Auto"
+                                                 Background="{DynamicResource InputBrush}" Foreground="{DynamicResource InputTextBrush}" BorderThickness="0"/>
+                                    </StackPanel>
+                                </TabItem>
+                            </TabControl>
                             <TextBlock Text="TLS" FontWeight="SemiBold" FontSize="12"/>
                             <TextBlock x:Name="TlsInfo" FontFamily="Consolas" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0"
                                        Foreground="{DynamicResource MutedBrush}"/>

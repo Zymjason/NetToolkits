@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 
 namespace NetToolkits.Modules.NetMoniter.Native;
 
@@ -62,6 +63,7 @@ public sealed class AppIdentityResolver
     private readonly ConcurrentDictionary<int, CacheEntry> _cache = new();
     private static readonly TimeSpan CacheLifetime = TimeSpan.FromSeconds(60);
 
+    private readonly ConcurrentDictionary<int, int> _misses = new();
     private readonly ConcurrentDictionary<int, string> _serviceNames = new();
     private DateTime _serviceRefresh = DateTime.MinValue;
 
@@ -180,11 +182,80 @@ public sealed class AppIdentityResolver
         }
         else
         {
-            // No accessible image path at all: fall back to the process table name.
+            // No accessible image path: try the service table, package identity, process name and
+            // finally the executable name embedded in the command line.
+            string serviceFallback = fileName.Equals("svchost.exe", StringComparison.OrdinalIgnoreCase)
+                ? string.Empty
+                : LookupServiceName(pid);
             string processName = ProcessNameFallback.Get(pid);
-            display = string.IsNullOrEmpty(processName) ? "PID " + pid : StripExe(processName);
-            source = string.IsNullOrEmpty(processName) ? NameSource.Fallback : NameSource.ProcessName;
-            detail = string.IsNullOrEmpty(path) ? "受保护或不存在的进程，仅能读取 pid" : path;
+            string commandHint = CommandLineHint.Get(pid);
+
+            if (!string.IsNullOrEmpty(serviceName))
+            {
+                display = serviceName + " (svchost)";
+                source = NameSource.Service;
+                detail = "系统服务 · svchost.exe";
+            }
+            else if (!string.IsNullOrEmpty(serviceFallback))
+            {
+                display = serviceFallback;
+                source = NameSource.Service;
+                detail = "系统服务进程";
+            }
+            else if (!string.IsNullOrEmpty(packageName))
+            {
+                display = packageName;
+                source = NameSource.Package;
+                detail = "应用包进程";
+            }
+            else if (!string.IsNullOrEmpty(processName))
+            {
+                display = StripExe(processName);
+                source = NameSource.ProcessName;
+                detail = string.IsNullOrEmpty(commandHint) ? "进程名（无法读取路径）" : commandHint;
+            }
+            else if (!string.IsNullOrEmpty(commandHint))
+            {
+                display = commandHint;
+                source = NameSource.WindowTitle;
+                detail = "来自命令行";
+            }
+            else
+            {
+                // The process may be a short-lived child that already exited; retry a few times (the
+                // window table and command line can still resolve) before giving up.
+                int misses = _misses.AddOrUpdate(pid, 1, (_, current) => current + 1);
+                if (misses <= 6)
+                {
+                    Thread.Sleep(15);
+                    string retryName = ProcessNameFallback.Get(pid);
+                    string retryHint = CommandLineHint.Get(pid);
+                    if (!string.IsNullOrEmpty(retryName))
+                    {
+                        display = StripExe(retryName);
+                        source = NameSource.ProcessName;
+                        detail = "进程名（晚到解析）";
+                    }
+                    else if (!string.IsNullOrEmpty(retryHint))
+                    {
+                        display = retryHint;
+                        source = NameSource.ImagePath;
+                        detail = "来自内核镜像名（晚到解析）";
+                    }
+                    else
+                    {
+                        display = "PID " + pid;
+                        source = NameSource.Fallback;
+                        detail = "进程已退出或受保护，无法读取名称";
+                    }
+                }
+                else
+                {
+                    display = "PID " + pid;
+                    source = NameSource.Fallback;
+                    detail = "进程已退出或受保护，无法读取名称";
+                }
+            }
         }
 
         if (!string.IsNullOrEmpty(serviceName) && source == NameSource.Service)
@@ -466,6 +537,63 @@ internal static class PackageIdentity
             // PackageFullName is "Name_Version_Arch_ResourceId_PublisherId"; return the readable name.
             int underscore = full.IndexOf('_');
             return underscore > 0 ? full[..underscore] : full;
+        }
+        catch
+        {
+            return string.Empty;
+        }
+        finally
+        {
+            CloseHandle(handle);
+        }
+    }
+}
+
+/// <summary>Last-resort lookup through Process.ProcessName (works for many protected processes).</summary>
+/// <summary>
+/// Reads the executable name out of a process command line via WMI-free PEB access is not available
+/// without elevation, so we fall back to the PE header loaded in the process (module list) and the
+/// first thread's start address module. Returns an empty string when nothing can be read.
+/// </summary>
+internal static class CommandLineHint
+{
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+
+    [DllImport("kernel32.dll")]
+    private static extern bool CloseHandle(IntPtr handle);
+
+    [DllImport("ntdll.dll")]
+    private static extern int NtQueryInformationProcess(IntPtr process, int infoClass, IntPtr info, int length, out int returned);
+
+    /// <summary>Process image name reported by the kernel even when the file path is protected.</summary>
+    public static string Get(int pid)
+    {
+        IntPtr handle = OpenProcess(0x1000 /* QUERY_LIMITED_INFORMATION */, false, pid);
+        if (handle == IntPtr.Zero) return string.Empty;
+        try
+        {
+            // ProcessImageFileName (27) returns a UNICODE_STRING with the device path.
+            int size = 1024;
+            IntPtr buffer = Marshal.AllocHGlobal(size);
+            try
+            {
+                int status = NtQueryInformationProcess(handle, 27, buffer, size, out int returned);
+                if (status != 0 || returned < 16) return string.Empty;
+                IntPtr textPtr = Marshal.ReadIntPtr(buffer, 8);
+                short length = Marshal.ReadInt16(buffer, 0);
+                if (length <= 0 || textPtr == IntPtr.Zero) return string.Empty;
+                string devicePath = Marshal.PtrToStringUni(textPtr, length / 2) ?? string.Empty;
+                if (devicePath.Length == 0) return string.Empty;
+                // Convert \Device\HarddiskVolumeN\path\app.exe into app.exe (no device path leaking).
+                int slash = devicePath.LastIndexOf('\\');
+                string name = slash >= 0 ? devicePath[(slash + 1)..] : devicePath;
+                return name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name[..^4] : name;
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(buffer);
+            }
         }
         catch
         {

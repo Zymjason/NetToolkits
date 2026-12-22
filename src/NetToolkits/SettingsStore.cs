@@ -23,6 +23,7 @@ public sealed class SettingsStore
         public double FloatingTop { get; set; } = -1;
         public string EulaAcceptedVersion { get; set; } = "";
         public string EulaAcceptedAt { get; set; } = "";
+        public bool SidebarCollapsed { get; set; }
         public bool AlertEnabled { get; set; } = true;
         public string AlertTarget { get; set; } = "*";
         public double AlertDownloadKbps { get; set; } = 10240;
@@ -155,6 +156,12 @@ public sealed class SettingsStore
     {
         get => _model.EulaAcceptedAt;
         set { _model.EulaAcceptedAt = value; Save(); }
+    }
+
+    public bool SidebarCollapsed
+    {
+        get => _model.SidebarCollapsed;
+        set { _model.SidebarCollapsed = value; Save(); }
     }
 
     public bool AlertEnabled { get => _model.AlertEnabled; set { _model.AlertEnabled = value; Save(); } }

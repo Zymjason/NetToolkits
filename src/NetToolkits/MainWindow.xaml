@@ -13,30 +13,6 @@
         SnapsToDevicePixels="True"
         Icon="Assets/app.ico">
     <Window.Resources>
-        <Style x:Key="CaptionButton" TargetType="Button">
-            <Setter Property="Width" Value="34"/>
-            <Setter Property="Height" Value="28"/>
-            <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
-            <Setter Property="FontSize" Value="13"/>
-            <Setter Property="FontFamily" Value="Microsoft YaHei UI"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" CornerRadius="6" Background="Transparent">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource HoverBrush}"/>
-                                <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
         <Style x:Key="ModuleTab" TargetType="RadioButton">
             <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
             <Setter Property="FontSize" Value="12.5"/>
@@ -146,38 +122,32 @@
 
                         <TextBlock x:Name="ModuleLabel" Text="NetMoniter · 流量监控" Style="{StaticResource Muted}" Margin="20,16,14,10" FontSize="11"/>
 
-                        <StackPanel x:Name="MoniterNav" Grid.Row="1">
-                            <RadioButton x:Name="NavLive" Style="{StaticResource NavButton}" GroupName="Nav" IsChecked="True" Checked="OnNavChanged" Tag="live">
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="◉" Margin="0,0,10,0" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
-                                    <TextBlock Text="实时监控" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
-                                </StackPanel>
-                            </RadioButton>
-                            <RadioButton x:Name="NavStats" Style="{StaticResource NavButton}" GroupName="Nav" Checked="OnNavChanged" Tag="stats">
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="▤" Margin="0,0,10,0" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
-                                    <TextBlock Text="流量统计" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
-                                </StackPanel>
-                            </RadioButton>
-                            <RadioButton x:Name="NavReports" Style="{StaticResource NavButton}" GroupName="Nav" Checked="OnNavChanged" Tag="reports">
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="⭳" Margin="0,0,10,0" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
-                                    <TextBlock Text="报告导出" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
-                                </StackPanel>
-                            </RadioButton>
-                            <RadioButton x:Name="NavAlerts" Style="{StaticResource NavButton}" GroupName="Nav" Checked="OnNavChanged" Tag="alerts">
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="⚠" Margin="0,0,10,0" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
-                                    <TextBlock Text="告警中心" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
-                                </StackPanel>
-                            </RadioButton>
-                            <RadioButton x:Name="NavSettings" Style="{StaticResource NavButton}" GroupName="Nav" Checked="OnNavChanged" Tag="settings">
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="⚙" Margin="0,0,10,0" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
-                                    <TextBlock Text="设置" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
-                                </StackPanel>
-                            </RadioButton>
+                <StackPanel x:Name="MoniterNav" Grid.Row="1">
+                    <RadioButton x:Name="NavAlerts" Style="{StaticResource NavButton}" GroupName="Nav" Checked="OnNavChanged" Tag="alerts">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="⚠" Margin="0,0,10,0" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                            <TextBlock Text="告警中心" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
                         </StackPanel>
+                    </RadioButton>
+                    <RadioButton x:Name="NavLive" Style="{StaticResource NavButton}" GroupName="Nav" IsChecked="True" Checked="OnNavChanged" Tag="live">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="◉" Margin="0,0,10,0" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                            <TextBlock Text="实时监控" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton x:Name="NavStats" Style="{StaticResource NavButton}" GroupName="Nav" Checked="OnNavChanged" Tag="stats">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="▤" Margin="0,0,10,0" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                            <TextBlock Text="流量统计" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton x:Name="NavReports" Style="{StaticResource NavButton}" GroupName="Nav" Checked="OnNavChanged" Tag="reports">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="⭳" Margin="0,0,10,0" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                            <TextBlock Text="报告导出" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                        </StackPanel>
+                    </RadioButton>
+                </StackPanel>
 
                         <StackPanel x:Name="NoderNav" Grid.Row="1" Visibility="Collapsed">
                             <RadioButton x:Name="NavNoderCheck" Style="{StaticResource NavButton}" GroupName="Nav" Checked="OnNavChanged" Tag="noder-check">
@@ -209,9 +179,22 @@
                             </RadioButton>
                         </StackPanel>
 
-                        <StackPanel Grid.Row="2" Margin="12,10,12,14">
-                            <Button Content="关于 NetToolkits" Style="{StaticResource FlatButton}" Click="OnAboutClick" HorizontalAlignment="Stretch"/>
-                            <Border x:Name="ModeCard" Style="{StaticResource Card}" Margin="0,8,0,0" Padding="13,11">
+                        <StackPanel Grid.Row="2" Margin="10,10,10,12">
+                            <RadioButton x:Name="NavSettings" Style="{StaticResource NavButton}" GroupName="Nav" Checked="OnNavChanged" Tag="settings">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="⚙" Margin="0,0,10,0" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                                    <TextBlock Text="设置" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                                </StackPanel>
+                            </RadioButton>
+                            <RadioButton x:Name="NavAbout" Style="{StaticResource NavButton}" GroupName="Nav" Checked="OnNavChanged" Tag="about">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="ⓘ" Margin="0,0,10,0" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                                    <TextBlock Text="关于" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                                </StackPanel>
+                            </RadioButton>
+                            <Button x:Name="CollapseButton" Content="◀ 收起侧栏" Style="{StaticResource FlatButton}" Click="OnToggleSidebar"
+                                    Margin="0,4,0,0" HorizontalAlignment="Stretch" FontSize="11.5" ToolTip="收起后只显示图标 (Ctrl+B)"/>
+                            <Border x:Name="ModeCard" Style="{StaticResource Card}" Margin="2,8,2,0" Padding="12,10">
                                 <StackPanel>
                                     <TextBlock Text="采集模式" Style="{StaticResource CardTitle}"/>
                                     <TextBlock x:Name="ModeTitle" Text="标准模式" FontSize="14" FontWeight="SemiBold" Margin="0,5,0,2"/>
