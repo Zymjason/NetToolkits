@@ -52,6 +52,7 @@ public partial class SettingsView : UserControl
                 }
             }
             RefreshTokenState();
+            RefreshCertState();
             DataPathText.Text = "数据目录：" + value.Root + "\n数据库文件：" + value.DatabasePath + "\n当前权限：" + (Elevation.IsAdministrator() ? "管理员" : "普通用户");
             _syncing = false;
             SyncModeRadios();
@@ -150,6 +151,86 @@ public partial class SettingsView : UserControl
         _settings.AutoStart = AutoStartBox.IsChecked == true;
     }
 
+    // ---------------- certificate authority (HTTPS decryption) ----------------
+
+    private void RefreshCertState()
+    {
+        try
+        {
+            var ca = App.Instance.CertificateAuthority;
+            if (!ca.Exists)
+            {
+                CertStatus.Text = "尚未生成根证书";
+                return;
+            }
+            CertStatus.Text = ca.IsInstalledTrusted()
+                ? $"根证书已安装（有效期至 {ca.NotAfter:yyyy-MM-dd}），用完请卸下"
+                : "根证书已生成，尚未安装到受信任根";
+        }
+        catch
+        {
+            CertStatus.Text = "证书状态未知";
+        }
+    }
+
+    private void OnCreateCertificate(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var ca = App.Instance.CertificateAuthority;
+            ca.EnsureCreated();
+            RefreshCertState();
+            CertStatus.Text += " · 文件：" + ca.CertificatePath;
+        }
+        catch (Exception ex)
+        {
+            CertStatus.Text = "生成失败：" + ex.Message;
+        }
+    }
+
+    private void OnInstallCertificate(object sender, RoutedEventArgs e)
+    {
+        if (MessageBox.Show(
+                "安装后本机受信任的根证书会包含 NetToolkits 的本地 CA，任何持有其私钥的程序理论上都能解密本机 HTTPS。\n\n确定要安装吗？",
+                "安装根证书", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+
+        try
+        {
+            bool ok = App.Instance.CertificateAuthority.InstallTrusted();
+            RefreshCertState();
+            CertStatus.Text = ok ? "已加入当前用户的受信任根证书" : "安装未完成，可点「打开证书文件夹」后手动导入";
+        }
+        catch (Exception ex)
+        {
+            CertStatus.Text = "安装失败：" + ex.Message;
+        }
+    }
+
+    private void OnRemoveCertificate(object sender, RoutedEventArgs e)
+    {
+        bool ok = App.Instance.CertificateAuthority.RemoveTrusted();
+        RefreshCertState();
+        CertStatus.Text = ok ? "已从受信任根证书中移除" : "移除未完成，可在 certmgr.msc 中手动删除";
+    }
+
+    private void OnOpenCertificateFolder(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var ca = App.Instance.CertificateAuthority;
+            ca.EnsureCreated();
+            string? dir = System.IO.Path.GetDirectoryName(ca.CertificatePath);
+            if (!string.IsNullOrEmpty(dir) && System.IO.Directory.Exists(dir))
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(dir) { UseShellExecute = true });
+                CertStatus.Text = "证书文件夹：" + dir;
+            }
+        }
+        catch (Exception ex)
+        {
+            CertStatus.Text = "打开失败：" + ex.Message;
+        }
+    }
     private void OnDebugModeChanged(object sender, RoutedEventArgs e)
     {
         if (_syncing || _settings == null) return;

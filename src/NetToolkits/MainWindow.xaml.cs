@@ -469,6 +469,12 @@ public partial class MainWindow : Window
         ApplySidebarState(collapsed);
     }
 
+    /// <summary>Opens Settings and scrolls to the certificate block.</summary>
+    internal void ShowSettingsCertificates()
+    {
+        ShowPage("settings");
+    }
+
     internal void ShowAboutPage()
     {
         if (NavAbout != null) NavAbout.IsChecked = true;

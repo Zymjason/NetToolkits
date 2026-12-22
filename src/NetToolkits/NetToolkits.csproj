@@ -52,7 +52,6 @@
     <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.0" />
     <!-- Fully managed TLS stack: HTTPS decryption must not depend on Windows key containers,   -->
     <!-- which some managed/sandboxed profiles refuse to create.                                   -->
-    <PackageReference Include="BouncyCastle.Cryptography" Version="2.4.0" />
   </ItemGroup>
 
 </Project>
