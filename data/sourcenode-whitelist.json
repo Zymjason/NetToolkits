@@ -1,0 +1,18 @@
+﻿{
+  "version": "1.0",
+  "updated": "2026-12",
+  "entries": [
+    { "id": "github", "name": "GitHub", "host": "github.com", "port": 443, "scheme": "https", "probePath": "/", "category": "code" },
+    { "id": "github-api", "name": "GitHub API", "host": "api.github.com", "port": 443, "scheme": "https", "probePath": "/", "category": "api" },
+    { "id": "microsoft", "name": "Microsoft", "host": "www.microsoft.com", "port": 443, "scheme": "https", "probePath": "/", "category": "web" },
+    { "id": "azure", "name": "Azure", "host": "azure.microsoft.com", "port": 443, "scheme": "https", "probePath": "/", "category": "cloud" },
+    { "id": "google", "name": "Google", "host": "www.google.com", "port": 443, "scheme": "https", "probePath": "/generate_204", "category": "web" },
+    { "id": "cloudflare", "name": "Cloudflare", "host": "www.cloudflare.com", "port": 443, "scheme": "https", "probePath": "/", "category": "cdn" },
+    { "id": "steam", "name": "Steam", "host": "store.steampowered.com", "port": 443, "scheme": "https", "probePath": "/", "category": "game" },
+    { "id": "epic", "name": "Epic Games", "host": "www.epicgames.com", "port": 443, "scheme": "https", "probePath": "/", "category": "game" },
+    { "id": "bilibili", "name": "哔哩哔哩", "host": "www.bilibili.com", "port": 443, "scheme": "https", "probePath": "/", "category": "video" },
+    { "id": "tencent-cloud", "name": "腾讯云 API", "host": "api.tencentcloudapi.com", "port": 443, "scheme": "https", "probePath": "/", "category": "api" },
+    { "id": "aliyun-oss", "name": "阿里云 OSS", "host": "oss.aliyuncs.com", "port": 443, "scheme": "https", "probePath": "/", "category": "cloud" },
+    { "id": "cloudflare-doh", "name": "Cloudflare DoH", "host": "1.1.1.1", "port": 443, "scheme": "https", "probePath": "/dns-query?name=example.com&type=A", "category": "dns" }
+  ]
+}

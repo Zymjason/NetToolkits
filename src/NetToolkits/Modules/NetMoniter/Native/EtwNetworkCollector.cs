@@ -1,0 +1,575 @@
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+
+namespace NetToolkits.Modules.NetMoniter.Native;
+
+/// <summary>
+/// Kernel-Network ETW collector (enhanced mode, requires administrator).
+/// Consumes EVENT_TRACE_TYPE_SEND / RECEIVE MOF events which carry { PID, size, daddr, saddr, dport, sport }.
+/// </summary>
+internal sealed unsafe class EtwNetworkCollector : IDisposable
+{
+    private const string SessionName = "NetToolkits-KernelNetwork";
+
+    private const uint EVENT_TRACE_CONTROL_STOP = 1;
+    private const uint EVENT_TRACE_CONTROL_QUERY = 0;
+
+    private const uint EVENT_TRACE_REAL_TIME_MODE = 0x00000001;
+    private const uint EVENT_TRACE_SYSTEM_LOGGER_MODE = 0x02000000;
+    private const uint WNODE_FLAG_TRACED_GUID = 0x00020000;
+
+    private const uint PROCESS_TRACE_MODE_REAL_TIME = 0x00000001;
+    private const uint PROCESS_TRACE_MODE_EVENT_RECORD = 0x00000100;
+    private const uint PROCESS_TRACE_MODE_RAW_TIMESTAMP = 0x00001000;
+
+    private const uint EVENT_CONTROL_CODE_ENABLE_PROVIDER = 1;
+    private const uint ENABLE_TRACE_PARAMETERS_VERSION_2 = 2;
+
+    private const uint KERNEL_LOGGER_NETWORK = 0x00000001;
+    private const uint KERNEL_LOGGER_TCPIP = 0x00000004;
+
+    private const ushort EVENT_TYPE_SEND = 10;
+    private const ushort EVENT_TYPE_RECV = 11;
+
+    private const int ERROR_ALREADY_EXISTS = 183;
+    private const int ERROR_ACCESS_DENIED = 5;
+    private const int ERROR_INVALID_PARAMETER = 87;
+    private const int ERROR_WMI_INSTANCE_NOT_FOUND = 4201;
+    private const int ERROR_NOT_FOUND = 1168;
+
+    private static readonly Guid NetRuntime = new("7dd42a49-5329-4832-8dfd-43d979153a88");
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WNODE_HEADER
+    {
+        public uint BufferSize;
+        public uint ProviderId;
+        public ulong HistoricalContext;
+        public long TimeStamp;
+        public Guid Guid;
+        public uint ClientContext;
+        public uint Flags;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct EVENT_TRACE_PROPERTIES
+    {
+        public WNODE_HEADER Wnode;
+        public uint BufferSize;
+        public uint MinimumBuffers;
+        public uint MaximumBuffers;
+        public uint MaximumFileSize;
+        public uint LogFileMode;
+        public uint FlushTimer;
+        public uint EnableFlags;
+        public int AgeLimit;
+        public uint NumberOfBuffers;
+        public uint FreeBuffers;
+        public uint EventsLost;
+        public uint BuffersWritten;
+        public uint LogBuffersLost;
+        public uint RealTimeBuffersLost;
+        public IntPtr LoggerThreadId;
+        public uint LogFileNameOffset;
+        public uint LoggerNameOffset;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct EVENT_HEADER
+    {
+        public ushort Size;
+        public ushort HeaderType;
+        public ushort Flags;
+        public ushort EventProperty;
+        public uint ThreadId;
+        public uint ProcessId;
+        public long TimeStamp;
+        public Guid ProviderId;
+        public ushort EventDescriptorId;
+        public byte EventDescriptorVersion;
+        public byte EventDescriptorChannel;
+        public byte EventDescriptorLevel;
+        public byte EventDescriptorOpcode;
+        public ushort EventDescriptorTask;
+        public ulong EventDescriptorKeyword;
+        public ulong ActivityId;
+        public uint UserContext;
+        public uint ProcessorTime;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct BUFFER_CONTEXT
+    {
+        public ushort ProcessorIndex;
+        public ushort LoggerId;
+        public ushort Flags1;
+        public ushort Flags2;
+        public ulong Alignment;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct EVENT_RECORD
+    {
+        public EVENT_HEADER EventHeader;
+        public BUFFER_CONTEXT BufferContext;
+        public ushort ExtendedDataCount;
+        public ushort UserDataLength;
+        public IntPtr ExtendedData;
+        public IntPtr UserData;
+        public IntPtr UserContext;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct TRACE_LOGFILE_HEADER
+    {
+        public uint BufferSize;
+        public uint Version;
+        public uint ProviderVersion;
+        public uint NumberOfProcessors;
+        public long EndTime;
+        public uint TimerResolution;
+        public uint MaximumFileSize;
+        public uint LogFileMode;
+        public uint BuffersWritten;
+        public Guid LogInstanceGuid;
+        public IntPtr LoggerName;
+        public IntPtr LogFileName;
+        public long TimeZoneData;
+        public long BootTime;
+        public long PerfFreq;
+        public long StartTime;
+        public uint ReservedFlags;
+        public uint BuffersLost;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct EVENT_TRACE_LOGFILE
+    {
+        public IntPtr LogFileName;
+        public IntPtr LoggerName;
+        public long CurrentTime;
+        public uint BuffersRead;
+        public uint ProcessTraceMode;
+        public EVENT_RECORD CurrentEvent;
+        public TRACE_LOGFILE_HEADER LogfileHeader;
+        public IntPtr BufferCallback;
+        public uint BufferSize;
+        public uint Filled;
+        public uint EventsLost;
+        public IntPtr EventCallback;
+        public byte IsKernelTrace;
+        public IntPtr Context;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ENABLE_TRACE_PARAMETERS
+    {
+        public uint Version;
+        public uint EnableProperty;
+        public uint ControlFlags;
+        public Guid SourceId;
+        public IntPtr EnableFilterDesc;
+        public uint FilterDescCount;
+    }
+
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern int StartTraceW(out ulong sessionHandle, string sessionName, IntPtr properties);
+
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern int ControlTraceW(ulong sessionHandle, string? sessionName, IntPtr properties, uint controlCode);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern int EnableTraceEx2(ulong sessionHandle, string? providerId, uint controlCode, byte level, ulong matchAnyKeyword, ulong matchAllKeyword, uint timeout, IntPtr enableParameters);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern IntPtr OpenTraceW(IntPtr logFile);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern int ProcessTrace([In] IntPtr[] handleArray, int handleCount, IntPtr startTime, IntPtr endTime);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern int CloseTrace(ulong traceHandle);
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr GetCurrentProcess();
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool OpenProcessToken(IntPtr processHandle, uint desiredAccess, out IntPtr tokenHandle);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool LookupPrivilegeValueW(string? host, string name, out long luid);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool AdjustTokenPrivileges(IntPtr tokenHandle, bool disableAll, ref TOKEN_PRIVILEGES newState, int bufferLength, IntPtr previousState, IntPtr returnLength);
+
+    [DllImport("kernel32.dll")]
+    private static extern bool CloseHandle(IntPtr handle);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct TOKEN_PRIVILEGES
+    {
+        public int PrivilegeCount;
+        public long Luid;
+        public int Attributes;
+    }
+
+    private static void EnablePrivilege(string name)
+    {
+        if (!OpenProcessToken(GetCurrentProcess(), 0x28 /*TOKEN_ADJUST_PRIVILEGES|TOKEN_QUERY*/, out IntPtr token)) return;
+        try
+        {
+            if (!LookupPrivilegeValueW(null, name, out long luid)) return;
+            var tp = new TOKEN_PRIVILEGES { PrivilegeCount = 1, Luid = luid, Attributes = 0x2 /*SE_PRIVILEGE_ENABLED*/ };
+            AdjustTokenPrivileges(token, false, ref tp, 0, IntPtr.Zero, IntPtr.Zero);
+        }
+        finally
+        {
+            CloseHandle(token);
+        }
+    }
+
+    private ulong _sessionHandle;
+    private ulong _traceHandle;
+    private IntPtr _properties;
+    private IntPtr[]? _traceArray;
+    private Thread? _traceThread;
+    private EventCallbackDelegate? _callbackDelegate;
+    private IntPtr _callbackPtr;
+    private bool _started;
+    private volatile bool _stopping;
+
+    private readonly object _lock = new();
+    private readonly Dictionary<int, long> _rx = new();
+    private readonly Dictionary<int, long> _tx = new();
+    private readonly Dictionary<(int pid, int port), long> _connRx = new();
+    private readonly Dictionary<(int pid, int port), long> _connTx = new();
+    private long _events;
+    private long _dropped;
+
+    public bool IsRunning => _started && !_stopping;
+    public long EventsSeen => Interlocked.Read(ref _events);
+    public string? LastError { get; private set; }
+    public int ProviderCount { get; private set; }
+
+    [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+    private delegate void EventCallbackDelegate(IntPtr eventRecord);
+
+    public bool Start()
+    {
+        LastError = null;
+        EnablePrivilege("SeDebugPrivilege");
+        EnablePrivilege("SeSystemProfilePrivilege");
+        ProcInfo.EnableDebugPrivilege();
+
+        lock (_lock)
+        {
+            _rx.Clear();
+            _tx.Clear();
+            _connRx.Clear();
+            _connTx.Clear();
+            _events = 0;
+            _dropped = 0;
+        }
+
+        // Remove a leftover session from a previous (crashed) run.
+        TryStopExistingSession();
+
+        int propsSize = Marshal.SizeOf<EVENT_TRACE_PROPERTIES>() + 2048;
+        _properties = Marshal.AllocHGlobal(propsSize);
+        try
+        {
+            FillProperties(_properties, propsSize, EVENT_TRACE_REAL_TIME_MODE | EVENT_TRACE_SYSTEM_LOGGER_MODE);
+
+            int rc = StartTraceW(out _sessionHandle, SessionName, _properties);
+            if (rc != 0)
+            {
+                LastError = DescribeError(rc);
+                return false;
+            }
+            _sessionHandle = 0; // follow the system logger
+
+            int providers = 0;
+            Guid rt = NetRuntime;
+            int rc2 = EnableTraceEx2(_sessionHandle, rt.ToString(), EVENT_CONTROL_CODE_ENABLE_PROVIDER, 4 /*TRACE_LEVEL_INFORMATION*/,
+                KERNEL_LOGGER_NETWORK | KERNEL_LOGGER_TCPIP, 0, 0, IntPtr.Zero);
+            if (rc2 != 0)
+            {
+                LastError = DescribeError(rc2);
+                Stop();
+                return false;
+            }
+            providers = 1;
+            ProviderCount = providers;
+
+            return OpenConsumer();
+        }
+        catch (Exception ex)
+        {
+            LastError = ex.Message;
+            Stop();
+            return false;
+        }
+        finally
+        {
+            if (!_started)
+            {
+                FreeProperties();
+            }
+        }
+    }
+
+    private bool OpenConsumer()
+    {
+        IntPtr logFile = Marshal.AllocHGlobal(Marshal.SizeOf<EVENT_TRACE_LOGFILE>());
+        try
+        {
+            var lf = new EVENT_TRACE_LOGFILE
+            {
+                LoggerName = Marshal.StringToHGlobalUni(SessionName),
+                ProcessTraceMode = PROCESS_TRACE_MODE_REAL_TIME | PROCESS_TRACE_MODE_EVENT_RECORD,
+            };
+            Marshal.StructureToPtr(lf, logFile, false);
+
+            _callbackDelegate = OnEvent;
+            _callbackPtr = Marshal.GetFunctionPointerForDelegate(_callbackDelegate);
+            Marshal.WriteIntPtr(logFile, (int)Marshal.OffsetOf<EVENT_TRACE_LOGFILE>(nameof(EVENT_TRACE_LOGFILE.EventCallback)), _callbackPtr);
+
+            IntPtr handle = OpenTraceW(logFile);
+            if (handle == IntPtr.Zero || handle.ToInt64() == -1)
+            {
+                LastError = "无法打开实时跟踪（OpenTrace 失败）";
+                Stop();
+                return false;
+            }
+            _traceHandle = (ulong)handle.ToInt64();
+            _traceArray = new[] { handle };
+            _stopping = false;
+            _started = true;
+            _traceThread = new Thread(() =>
+            {
+                try
+                {
+                    ProcessTrace(_traceArray!, 1, IntPtr.Zero, IntPtr.Zero);
+                }
+                catch
+                {
+                    // Swallowed: the session may be stopped by the user at any time.
+                }
+            })
+            {
+                IsBackground = true,
+                Name = "NetToolkits-ETW",
+            };
+            _traceThread.Start();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            LastError = ex.Message;
+            Stop();
+            return false;
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(logFile);
+        }
+    }
+
+    private void OnEvent(IntPtr recordPtr)
+    {
+        try
+        {
+            EVENT_RECORD record = *(EVENT_RECORD*)recordPtr;
+            ushort id = record.EventHeader.EventDescriptorId;
+            if (id != EVENT_TYPE_SEND && id != EVENT_TYPE_RECV) return;
+            int len = record.UserDataLength;
+            int pid;
+            ulong size;
+            int sport = 0, dport = 0;
+            if (len >= 56)
+            {
+                // FILETIME(8) + PID(4) + size(8) + daddr(4) + saddr(4) + dport(2) + sport(2)
+                pid = Marshal.ReadInt32(record.UserData, 8);
+                size = (ulong)Marshal.ReadInt64(record.UserData, 12);
+                dport = IpHelper.PortFromNetwork(Marshal.ReadInt32(record.UserData, 24));
+                sport = IpHelper.PortFromNetwork(Marshal.ReadInt32(record.UserData, 28));
+            }
+            else if (len >= 32)
+            {
+                // Legacy layout: size(4) + daddr/saddr/ports(12) + PID(4) at offset 24
+                size = (uint)Marshal.ReadInt32(record.UserData, 0);
+                pid = Marshal.ReadInt32(record.UserData, 24);
+                dport = IpHelper.PortFromNetwork(Marshal.ReadInt32(record.UserData, 8));
+                sport = IpHelper.PortFromNetwork(Marshal.ReadInt32(record.UserData, 12));
+            }
+            else
+            {
+                return;
+            }
+
+            if (pid <= 0 || size == 0) return;
+            if (size > 512UL * 1024 * 1024) return;
+
+            Interlocked.Increment(ref _events);
+            lock (_lock)
+            {
+                var dict = id == EVENT_TYPE_RECV ? _rx : _tx;
+                dict.TryGetValue(pid, out long current);
+                dict[pid] = current + (long)size;
+
+                // Connection level counters let us move traffic of local proxy helpers back to the
+                // application that actually connected to them.
+                int localPort = id == EVENT_TYPE_RECV ? dport : sport;
+                int remotePort = id == EVENT_TYPE_RECV ? sport : dport;
+                if (localPort > 0 && remotePort > 0)
+                {
+                    var conn = (pid, localPort);
+                    var connDict = id == EVENT_TYPE_RECV ? _connRx : _connTx;
+                    connDict.TryGetValue(conn, out long connCurrent);
+                    connDict[conn] = connCurrent + (long)size;
+                }
+            }
+        }
+        catch
+        {
+            Interlocked.Increment(ref _dropped);
+        }
+    }
+
+    /// <summary>Atomically takes the accumulated per-pid byte counters.</summary>
+    public (Dictionary<int, long> rx, Dictionary<int, long> tx) Take()
+    {
+        lock (_lock)
+        {
+            var rx = new Dictionary<int, long>(_rx);
+            var tx = new Dictionary<int, long>(_tx);
+            _rx.Clear();
+            _tx.Clear();
+            return (rx, tx);
+        }
+    }
+
+    /// <summary>Atomically takes both process level and connection level byte counters.</summary>
+    public (Dictionary<int, long> rx, Dictionary<int, long> tx, Dictionary<(int pid, int port), long> connRx, Dictionary<(int pid, int port), long> connTx) TakeDetailed()
+    {
+        lock (_lock)
+        {
+            var rx = new Dictionary<int, long>(_rx);
+            var tx = new Dictionary<int, long>(_tx);
+            var connRx = new Dictionary<(int, int), long>(_connRx);
+            var connTx = new Dictionary<(int, int), long>(_connTx);
+            _rx.Clear();
+            _tx.Clear();
+            _connRx.Clear();
+            _connTx.Clear();
+            return (rx, tx, connRx, connTx);
+        }
+    }
+
+    public void Stop()
+    {
+        if (_stopping) return;
+        _stopping = true;
+        try
+        {
+            if (_traceHandle != 0)
+            {
+                CloseTrace(_traceHandle);
+                _traceHandle = 0;
+                // ProcessTrace returns once the consumer is closed.
+                try { _traceThread?.Join(2000); } catch { }
+            }
+        }
+        catch { }
+
+        try
+        {
+            IntPtr props = _properties != IntPtr.Zero ? _properties : Marshal.AllocHGlobal(Marshal.SizeOf<EVENT_TRACE_PROPERTIES>() + 2048);
+            try
+            {
+                FillProperties(props, Marshal.SizeOf<EVENT_TRACE_PROPERTIES>() + 2048, EVENT_TRACE_REAL_TIME_MODE | EVENT_TRACE_SYSTEM_LOGGER_MODE);
+                ControlTraceW(0, SessionName, props, EVENT_TRACE_CONTROL_STOP);
+            }
+            finally
+            {
+                if (props != _properties) Marshal.FreeHGlobal(props);
+            }
+        }
+        catch { }
+
+        FreeProperties();
+        _started = false;
+    }
+
+    private void FreeProperties()
+    {
+        if (_properties != IntPtr.Zero)
+        {
+            Marshal.FreeHGlobal(_properties);
+            _properties = IntPtr.Zero;
+        }
+    }
+
+    private static void TryStopExistingSession()
+    {
+        int size = Marshal.SizeOf<EVENT_TRACE_PROPERTIES>() + 2048;
+        IntPtr props = Marshal.AllocHGlobal(size);
+        try
+        {
+            FillProperties(props, size, EVENT_TRACE_REAL_TIME_MODE | EVENT_TRACE_SYSTEM_LOGGER_MODE);
+            int rc = ControlTraceW(0, SessionName, props, EVENT_TRACE_CONTROL_STOP);
+            if (rc == ERROR_WMI_INSTANCE_NOT_FOUND || rc == ERROR_NOT_FOUND || rc == ERROR_INVALID_PARAMETER)
+            {
+                // nothing to clean up
+            }
+        }
+        catch { }
+        finally
+        {
+            Marshal.FreeHGlobal(props);
+        }
+    }
+
+    private static void FillProperties(IntPtr buffer, int totalSize, uint logFileMode)
+    {
+        for (int i = 0; i < Marshal.SizeOf<EVENT_TRACE_PROPERTIES>(); i++) Marshal.WriteByte(buffer, i, 0);
+        int structSize = Marshal.SizeOf<EVENT_TRACE_PROPERTIES>();
+        var props = new EVENT_TRACE_PROPERTIES
+        {
+            Wnode = new WNODE_HEADER
+            {
+                BufferSize = (uint)totalSize,
+                Flags = WNODE_FLAG_TRACED_GUID,
+            },
+            BufferSize = (uint)totalSize,
+            MinimumBuffers = 4,
+            MaximumBuffers = 64,
+            MaximumFileSize = 0,
+            LogFileMode = logFileMode,
+            FlushTimer = 1,
+            EnableFlags = 0,
+            AgeLimit = 0,
+            LogFileNameOffset = 0,
+            LoggerNameOffset = (uint)structSize,
+        };
+        Marshal.StructureToPtr(props, buffer, false);
+        // Logger name immediately after the struct.
+        byte[] name = System.Text.Encoding.Unicode.GetBytes(SessionName + "\0");
+        Marshal.Copy(name, 0, IntPtr.Add(buffer, structSize), Math.Min(name.Length, totalSize - structSize));
+    }
+
+    private static string DescribeError(int rc)
+    {
+        string hint = rc switch
+        {
+            ERROR_ACCESS_DENIED => "需要管理员权限才能启动内核网络跟踪",
+            ERROR_ALREADY_EXISTS => "跟踪会话已存在，请稍后重试",
+            ERROR_INVALID_PARAMETER => "跟踪参数无效（Windows 版本可能不支持）",
+            _ => "错误码 0x" + rc.ToString("X8"),
+        };
+        return hint;
+    }
+
+    public void Dispose() => Stop();
+}

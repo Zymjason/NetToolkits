@@ -1,0 +1,87 @@
+<Window x:Class="NetToolkits.Views.AnonReportDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="提交到数据仓库" Width="720" Height="640" MinWidth="560" MinHeight="480"
+        WindowStartupLocation="CenterOwner" WindowStyle="None" ResizeMode="CanResize"
+        Background="{DynamicResource BgBrush}" Foreground="{DynamicResource TextBrush}"
+        FontFamily="Microsoft YaHei UI" UseLayoutRounding="True" Icon="../Assets/app.ico">
+    <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="10" Background="{DynamicResource BgBrush}">
+        <Grid Margin="1">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="50"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <Grid Grid.Row="0" Background="{DynamicResource SidebarBrush}" MouseLeftButtonDown="OnHeaderMouseDown">
+                <TextBlock x:Name="TitleText" Text="提交到数据仓库（需审核）" FontSize="15" FontWeight="SemiBold" Margin="20,0,0,0" VerticalAlignment="Center"/>
+                <Button Content="✕" HorizontalAlignment="Right" Width="34" Height="28" Margin="0,0,10,0"
+                        Style="{StaticResource FlatButton}" Padding="0" Click="OnCancel"/>
+            </Grid>
+
+            <Grid Grid.Row="1" Margin="20,14,20,0">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <Border Background="{DynamicResource PillWarnBrush}" CornerRadius="8" Padding="12,10">
+                    <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource AccentBrush}"
+                               Text="提交的内容会公开显示在 GitHub Issue 中，经仓库所有者审核后才会并入公开数据集。请确认下方 JSON 不含你不希望公开的信息。"/>
+                </Border>
+
+                <StackPanel Grid.Row="1" Margin="0,12,0,10">
+                    <StackPanel Orientation="Horizontal">
+                        <StackPanel Margin="0,0,14,0">
+                            <TextBlock Text="GitHub 状态" Style="{StaticResource Muted}" Margin="0,0,0,4"/>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock x:Name="AuthState" Text="未登录" VerticalAlignment="Center" FontWeight="SemiBold"/>
+                                <Button x:Name="LoginButton" Content="登录 GitHub" Style="{StaticResource FlatButton}" Padding="10,4" Margin="10,0,0,0" Click="OnLogin"/>
+                                <Button x:Name="LogoutButton" Content="退出登录" Style="{StaticResource FlatButton}" Padding="10,4" Margin="6,0,0,0" Click="OnLogout" Visibility="Collapsed"/>
+                            </StackPanel>
+                        </StackPanel>
+                        <StackPanel Margin="0,0,14,0">
+                            <TextBlock Text="昵称（公开）" Style="{StaticResource Muted}" Margin="0,0,0,4"/>
+                            <TextBox x:Name="NickBox" Width="150" TextChanged="OnTextChanged"/>
+                        </StackPanel>
+                        <StackPanel>
+                            <TextBlock Text="城市（可选）" Style="{StaticResource Muted}" Margin="0,0,0,4"/>
+                            <TextBox x:Name="CityBox" Width="120" TextChanged="OnTextChanged"/>
+                        </StackPanel>
+                    </StackPanel>
+                </StackPanel>
+
+                <Border Grid.Row="2" Style="{StaticResource Panel}">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        <TextBlock Text="将提交的完整内容（不可编辑）" Style="{StaticResource Muted}" Margin="14,10,14,6"/>
+                        <TextBox x:Name="PayloadBox" Grid.Row="1" IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap"
+                                 FontFamily="Consolas" FontSize="11" Margin="10,0,10,10"
+                                 VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                                 Background="{DynamicResource InputBrush}" Foreground="{DynamicResource InputTextBrush}" BorderThickness="0"/>
+                    </Grid>
+                </Border>
+            </Grid>
+
+            <Grid Grid.Row="2" Margin="20,14,20,18">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel VerticalAlignment="Center">
+                    <CheckBox x:Name="ConfirmBox" Content="我已确认以上内容可以公开，并同意用于统计" Checked="OnConfirmChanged" Unchecked="OnConfirmChanged"/>
+                    <TextBlock x:Name="StatusText" Style="{StaticResource Muted}" Margin="0,6,0,0" FontSize="11" TextWrapping="Wrap"/>
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                    <Button Content="取消" Style="{StaticResource FlatButton}" Padding="16,9" Click="OnCancel" Margin="0,0,10,0"/>
+                    <Button x:Name="SubmitButton" Content="提交待审核" Style="{StaticResource PrimaryButton}" Padding="18,9"
+                            Click="OnSubmit" IsEnabled="False"/>
+                </StackPanel>
+            </Grid>
+        </Grid>
+    </Border>
+</Window>

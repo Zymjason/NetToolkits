@@ -1,0 +1,122 @@
+<UserControl x:Class="NetToolkits.Modules.NetMoniter.Views.SettingsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,6,0">
+        <StackPanel>
+            <!-- Mode -->
+            <Border Style="{StaticResource Card}" Padding="20,18">
+                <StackPanel>
+                    <TextBlock Text="采集模式" FontSize="15" FontWeight="SemiBold"/>
+                    <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,4,0,14"
+                               Text="NetToolkits 支持两种采集通道，可随时切换。增强模式需要管理员权限。"/>
+
+            <Border Background="{DynamicResource PanelAltBrush}" CornerRadius="10" Padding="16,12" Margin="0,0,0,10">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="标准模式" FontWeight="SemiBold" FontSize="13.5"/>
+                            <Border Style="{StaticResource Pill}" Margin="10,0,0,0" Padding="8,2" Background="{DynamicResource PillWarnBrush}">
+                                <TextBlock Text="免管理员" FontSize="10.5" Foreground="{StaticResource AccentBrush}"/>
+                            </Border>
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,6,0,0"
+                                   Text="读取系统网卡计数器并按进程套接字加权估算，得到每个进程的上下行流量；数值为近似值，适合日常观察谁在占用带宽。"/>
+                    </StackPanel>
+                    <Border Grid.Column="1" Style="{StaticResource Pill}" VerticalAlignment="Center" Background="{DynamicResource PillInfoBrush}">
+                        <TextBlock x:Name="ModeStandardMark" Text="使用中" FontSize="11.5" Foreground="{DynamicResource SelectedTextBrush}"/>
+                    </Border>
+                </Grid>
+            </Border>
+
+            <Border Background="{DynamicResource PanelAltBrush}" CornerRadius="10" Padding="16,12" Margin="0,0,0,10">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="增强模式（ETW 内核网络跟踪）" FontWeight="SemiBold" FontSize="13.5"/>
+                            <Border Style="{StaticResource Pill}" Margin="10,0,0,0" Padding="8,2" Background="{DynamicResource PillOkBrush}">
+                                <TextBlock Text="管理员" FontSize="10.5" Foreground="{StaticResource TxBrush}"/>
+                            </Border>
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,6,0,0"
+                                   Text="通过 Windows 内核网络 ETW 事件驱动统计，每个进程的收发字节数精确无误，覆盖 TCP/UDP/IPv4/IPv6；需要以管理员身份运行。"/>
+                    </StackPanel>
+                    <Border Grid.Column="1" Style="{StaticResource Pill}" VerticalAlignment="Center" Background="{DynamicResource PillOkBrush}" Visibility="Collapsed">
+                        <TextBlock x:Name="ModeEnhancedMark" Text="使用中" FontSize="11.5" Foreground="{StaticResource TxBrush}"/>
+                    </Border>
+                </Grid>
+            </Border>
+
+                    <TextBlock x:Name="ModeStatus" Style="{StaticResource Muted}" Margin="0,4,0,10" TextWrapping="Wrap"/>
+                    <StackPanel Orientation="Horizontal">
+                        <Button Content="切换到增强模式" Style="{StaticResource PrimaryButton}" Click="OnSwitchEnhanced" Margin="0,0,8,0"/>
+                        <Button Content="切换到标准模式" Style="{StaticResource FlatButton}" Click="OnSwitchStandard"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- Appearance -->
+            <Border Style="{StaticResource Card}" Padding="20,18" Margin="0,14,0,0">
+                <StackPanel>
+                    <TextBlock Text="外观" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                    <TextBlock Text="主题与过渡动画。跟随系统时会随 Windows 应用模式即时切换。"
+                               Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton x:Name="ThemeDark" Content="深色" GroupName="Theme" Margin="0,0,18,0" Checked="OnThemeChanged" Tag="Dark"/>
+                        <RadioButton x:Name="ThemeLight" Content="浅色" GroupName="Theme" Margin="0,0,18,0" Checked="OnThemeChanged" Tag="Light"/>
+                        <RadioButton x:Name="ThemeSystem" Content="跟随系统" GroupName="Theme" Checked="OnThemeChanged" Tag="System"/>
+                    </StackPanel>
+                    <CheckBox x:Name="AnimationsBox" Content="启用界面过渡动画" Margin="0,14,0,0" Checked="OnAnimationsChanged" Unchecked="OnAnimationsChanged"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                        <Button Content="阅读许可协议" Style="{StaticResource FlatButton}" Click="OnShowEula" Margin="0,0,8,0"/>
+                        <Button Content="打开关于页" Style="{StaticResource FlatButton}" Click="OnShowAbout"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- Behaviour -->
+            <Border Style="{StaticResource Card}" Padding="20,18" Margin="0,14,0,0">
+                <StackPanel>
+                    <TextBlock Text="常规" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,12"/>
+                    <CheckBox x:Name="StartElevatedBox" Content="启动时自动进入增强模式（UAC 提示）" Margin="0,6" Checked="OnStartElevated" Unchecked="OnStartElevated"/>
+                    <CheckBox x:Name="TrayBox" Content="关闭窗口时最小化到系统托盘继续统计" Margin="0,6" Checked="OnTrayChanged" Unchecked="OnTrayChanged"/>
+                    <CheckBox x:Name="AutoStartBox" Content="开机自启动" Margin="0,6" Checked="OnAutoStart" Unchecked="OnAutoStart"/>
+
+                    <Grid Margin="0,14,0,0">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="历史数据保留" VerticalAlignment="Center"/>
+                            <ComboBox x:Name="RetentionCombo" Width="120" Margin="10,0" SelectionChanged="OnRetentionChanged">
+                                <ComboBoxItem Content="7 天" Tag="7"/>
+                                <ComboBoxItem Content="30 天" Tag="30"/>
+                                <ComboBoxItem Content="90 天" Tag="90"/>
+                                <ComboBoxItem Content="365 天" Tag="365"/>
+                            </ComboBox>
+                            <Button Content="立即清理" Style="{StaticResource FlatButton}" Click="OnPurgeClick"/>
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- Data -->
+            <Border Style="{StaticResource Card}" Padding="20,18" Margin="0,14,0,0">
+                <StackPanel>
+                    <TextBlock Text="数据与关于" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,12"/>
+                    <TextBlock x:Name="DataPathText" Style="{StaticResource Muted}" TextWrapping="Wrap"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                        <Button Content="打开数据目录" Style="{StaticResource FlatButton}" Click="OnOpenData" Margin="0,0,8,0"/>
+                        <Button Content="清空历史数据" Style="{StaticResource FlatButton}" Click="OnClearData" Foreground="{StaticResource DangerBrush}"/>
+                    </StackPanel>
+                    <TextBlock Margin="0,18,0,0" Style="{StaticResource Muted}" TextWrapping="Wrap"
+                               Text="NetToolkits v1.0.0 · 按进程统计上传/下载流量的可视化监控工具。数据仅保存在本机，不会上传到任何服务器。"/>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

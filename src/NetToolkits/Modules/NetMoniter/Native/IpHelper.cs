@@ -1,0 +1,388 @@
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Linq;
+using System.Net.NetworkInformation;
+using System.Runtime.InteropServices;
+
+namespace NetToolkits.Modules.NetMoniter.Native;
+
+/// <summary>
+/// Network interface counters. Uses the .NET IP global statistics (IPv4 + IPv6, one set per interface)
+/// and falls back to the raw iphlpapi table when the managed API is unavailable.
+/// </summary>
+internal static class IpHelper
+{
+    /// <summary>
+    /// System-wide byte counters that exclude loopback and tunnel interfaces.
+    /// Counters are cumulative since boot.
+    /// </summary>
+    public static (ulong inBytes, ulong outBytes) GetSystemCounters()
+    {
+        ulong totalIn = 0, totalOut = 0;
+        bool any = false;
+        try
+        {
+            foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (nic.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel) continue;
+                if (nic.OperationalStatus == OperationalStatus.Down) continue;
+                try
+                {
+                    // Generic interface statistics cover both IPv4 and IPv6 octets.
+                    var v4 = nic.GetIPStatistics();
+                    totalIn += (ulong)Math.Max(0, v4.BytesReceived);
+                    totalOut += (ulong)Math.Max(0, v4.BytesSent);
+                }
+                catch (NetworkInformationException) { }
+                any = true;
+            }
+        }
+        catch (Exception) when (!any)
+        {
+            // Fall through to the native table below.
+        }
+
+        if (any) return (totalIn, totalOut);
+        return GetSystemCountersNative();
+    }
+
+    // ---------------------------------------------------------------------
+    // Native fallback (GetIfTable2)
+    // ---------------------------------------------------------------------
+
+    [DllImport("iphlpapi.dll")]
+    private static extern int GetIfTable2(out IntPtr table);
+
+    [DllImport("iphlpapi.dll")]
+    private static extern void FreeMibTable(IntPtr table);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MIB_IF_ROW2
+    {
+        public ulong InterfaceLuid;
+        public uint InterfaceIndex;
+        public Guid InterfaceGuid;
+        public UnicodeString Alias;
+        public UnicodeString Description;
+        public uint PhysicalAddressLength;
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 32)]
+        public byte[] PhysicalAddress;
+        public uint PermanentPhysicalAddressLength;
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 32)]
+        public byte[] PermanentPhysicalAddress;
+        public uint Mtu;
+        public uint IfType;
+        public int InterfaceOperStatus;
+        public int OperStatus;
+        public uint AdminStatus;
+        public uint MediaConnectState;
+        public ushort NetworkGuid1;
+        public ulong NetworkGuid2;
+        public uint ConnectionType;
+        public ulong TransmitLinkSpeed;
+        public ulong ReceiveLinkSpeed;
+        public ulong InOctets;
+        public ulong InUcastPkts;
+        public ulong InNUcastPkts;
+        public ulong InDiscards;
+        public ulong InErrors;
+        public ulong InUnknownProtos;
+        public ulong InUcastOctets;
+        public ulong InMulticastOctets;
+        public ulong InBroadcastOctets;
+        public ulong OutOctets;
+        public ulong OutUcastPkts;
+        public ulong OutNUcastPkts;
+        public ulong OutDiscards;
+        public ulong OutErrors;
+        public ulong OutUcastOctets;
+        public ulong OutMulticastOctets;
+        public ulong OutBroadcastOctets;
+        public ulong OutQLen;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct UnicodeString
+    {
+        public ushort Length;
+        public ushort MaximumLength;
+        public IntPtr Buffer;
+    }
+
+    private static (ulong, ulong) GetSystemCountersNative()
+    {
+        ulong inTotal = 0, outTotal = 0;
+        if (GetIfTable2(out IntPtr table) != 0 || table == IntPtr.Zero) return (0, 0);
+        try
+        {
+            int count = Marshal.ReadInt32(table);
+            int rowSize = Marshal.SizeOf<MIB_IF_ROW2>();
+            for (int i = 0; i < count; i++)
+            {
+                IntPtr rowPtr = IntPtr.Add(table, 8 + i * rowSize);
+                var row = Marshal.PtrToStructure<MIB_IF_ROW2>(rowPtr);
+                if (row.IfType is 24 or 131) continue;
+                if (row.OperStatus == 2 /*IfOperStatusDown*/) continue;
+                inTotal += row.InOctets;
+                outTotal += row.OutOctets;
+            }
+        }
+        finally
+        {
+            FreeMibTable(table);
+        }
+        return (inTotal, outTotal);
+    }
+
+    // ---------------------------------------------------------------------
+    // TCP / UDP endpoint owners (standard mode process attribution)
+    // ---------------------------------------------------------------------
+
+    private const int AF_INET = 2;
+    private const int AF_INET6 = 23;
+    private const int TCP_TABLE_OWNER_PID_ALL = 5;
+    private const int UDP_TABLE_OWNER_PID = 1;
+    private const uint ERROR_INSUFFICIENT_BUFFER = 122;
+
+    [DllImport("iphlpapi.dll", SetLastError = true)]
+    private static extern uint GetExtendedTcpTable(IntPtr pTcpTable, ref int pdwSize, bool bOrder, int ulAf, int tableClass, uint reserved);
+
+    [DllImport("iphlpapi.dll", SetLastError = true)]
+    private static extern uint GetExtendedUdpTable(IntPtr pUdpTable, ref int pdwSize, bool bOrder, int ulAf, int tableClass, uint reserved);
+
+    private static byte[]? ReadTable(Func<IntPtr, int, uint> fetch, int rowSize)
+    {
+        int size = 16384;
+        for (int attempt = 0; attempt < 6; attempt++)
+        {
+            IntPtr buffer = Marshal.AllocHGlobal(size);
+            try
+            {
+                int declared = size;
+                uint rc = fetch(buffer, declared);
+                if (rc == 0)
+                {
+                    int count = Marshal.ReadInt32(buffer);
+                    int total = Math.Min(4 + count * rowSize, size);
+                    var result = new byte[total];
+                    Marshal.Copy(buffer, result, 0, total);
+                    return result;
+                }
+                if (rc != ERROR_INSUFFICIENT_BUFFER) return null;
+                int needed = Marshal.ReadInt32(buffer);
+                size = Math.Max(needed + 8192, size * 2);
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(buffer);
+            }
+        }
+        return null;
+    }
+
+    /// <summary>Owning pid of every TCP endpoint (IPv4 + IPv6), de-duplicated.</summary>
+    public static HashSet<int> GetTcpOwners()
+    {
+        var pids = new HashSet<int>();
+        var v4 = ReadTable((IntPtr buf, int declared) =>
+        {
+            int d = declared;
+            return GetExtendedTcpTable(buf, ref d, false, AF_INET, TCP_TABLE_OWNER_PID_ALL, 0);
+        }, 24);
+        if (v4 != null)
+        {
+            int count = BitConverter.ToInt32(v4, 0);
+            for (int i = 0; i < count; i++)
+            {
+                int off = 4 + i * 24;
+                if (off + 24 > v4.Length) break;
+                int pid = BitConverter.ToInt32(v4, off + 20);
+                if (pid > 0) pids.Add(pid);
+            }
+        }
+
+        var v6 = ReadTable((IntPtr buf, int declared) =>
+        {
+            int d = declared;
+            return GetExtendedTcpTable(buf, ref d, false, AF_INET6, TCP_TABLE_OWNER_PID_ALL, 0);
+        }, 60);
+        if (v6 != null)
+        {
+            int count = BitConverter.ToInt32(v6, 0);
+            for (int i = 0; i < count; i++)
+            {
+                int off = 4 + i * 60;
+                if (off + 60 > v6.Length) break;
+                int pid = BitConverter.ToInt32(v6, off + 56);
+                if (pid > 0) pids.Add(pid);
+            }
+        }
+        return pids;
+    }
+
+    /// <summary>Owning pid of every UDP endpoint (IPv4 + IPv6).</summary>
+    public static HashSet<int> GetUdpOwners()
+    {
+        var pids = new HashSet<int>();
+        var v4 = ReadTable((IntPtr buf, int declared) =>
+        {
+            int d = declared;
+            return GetExtendedUdpTable(buf, ref d, false, AF_INET, UDP_TABLE_OWNER_PID, 0);
+        }, 12);
+        if (v4 != null)
+        {
+            int count = BitConverter.ToInt32(v4, 0);
+            for (int i = 0; i < count; i++)
+            {
+                int off = 4 + i * 12;
+                if (off + 12 > v4.Length) break;
+                int pid = BitConverter.ToInt32(v4, off + 8);
+                if (pid > 0) pids.Add(pid);
+            }
+        }
+
+        var v6 = ReadTable((IntPtr buf, int declared) =>
+        {
+            int d = declared;
+            return GetExtendedUdpTable(buf, ref d, false, AF_INET6, UDP_TABLE_OWNER_PID, 0);
+        }, 28);
+        if (v6 != null)
+        {
+            int count = BitConverter.ToInt32(v6, 0);
+            for (int i = 0; i < count; i++)
+            {
+                int off = 4 + i * 28;
+                if (off + 28 > v6.Length) break;
+                int pid = BitConverter.ToInt32(v6, off + 24);
+                if (pid > 0) pids.Add(pid);
+            }
+        }
+        return pids;
+    }
+
+    /// <summary>TCP endpoints with their owning pid and local port (IPv4 + IPv6).</summary>
+    public static List<(int pid, int port)> GetTcpEndpoints()
+    {
+        var list = new List<(int, int)>();
+        var v4 = ReadTable((IntPtr buf, int declared) =>
+        {
+            int d = declared;
+            return GetExtendedTcpTable(buf, ref d, false, AF_INET, TCP_TABLE_OWNER_PID_ALL, 0);
+        }, 24);
+        if (v4 != null)
+        {
+            int count = BitConverter.ToInt32(v4, 0);
+            for (int i = 0; i < count; i++)
+            {
+                int off = 4 + i * 24;
+                if (off + 24 > v4.Length) break;
+                int pid = BitConverter.ToInt32(v4, off + 20);
+                if (pid > 0) list.Add((pid, NetworkPort(v4, off + 8)));
+            }
+        }
+
+        var v6 = ReadTable((IntPtr buf, int declared) =>
+        {
+            int d = declared;
+            return GetExtendedTcpTable(buf, ref d, false, AF_INET6, TCP_TABLE_OWNER_PID_ALL, 0);
+        }, 60);
+        if (v6 != null)
+        {
+            int count = BitConverter.ToInt32(v6, 0);
+            for (int i = 0; i < count; i++)
+            {
+                int off = 4 + i * 60;
+                if (off + 60 > v6.Length) break;
+                int pid = BitConverter.ToInt32(v6, off + 56);
+                if (pid > 0) list.Add((pid, NetworkPort(v6, off + 20)));
+            }
+        }
+        return list;
+    }
+
+    // MIB table ports are stored in network byte order.
+    private static int NetworkPort(byte[] buffer, int offset) =>
+        PortFromNetwork(BitConverter.ToInt32(buffer, offset));
+
+    /// <summary>Full TCP connections with remote endpoint information (used by NetCapture).</summary>
+    public static List<(int pid, string state, int localPort, int remotePort, string remoteAddress)> GetTcpConnections()
+    {
+        var list = new List<(int, string, int, int, string)>();
+        var v4 = ReadTable((IntPtr buf, int declared) =>
+        {
+            int d = declared;
+            return GetExtendedTcpTable(buf, ref d, false, AF_INET, TCP_TABLE_OWNER_PID_ALL, 0);
+        }, 24);
+        if (v4 != null)
+        {
+            int count = BitConverter.ToInt32(v4, 0);
+            for (int i = 0; i < count; i++)
+            {
+                int off = 4 + i * 24;
+                if (off + 24 > v4.Length) break;
+                int state = BitConverter.ToInt32(v4, off);
+                int localPort = NetworkPort(v4, off + 8);
+                string remoteText = FormatV4(BitConverter.ToInt32(v4, off + 12));
+                int remotePort = NetworkPort(v4, off + 16);
+                int pid = BitConverter.ToInt32(v4, off + 20);
+                if (pid > 0) list.Add((pid, StateName(state), localPort, remotePort, remoteText));
+            }
+        }
+
+        var v6 = ReadTable((IntPtr buf, int declared) =>
+        {
+            int d = declared;
+            return GetExtendedTcpTable(buf, ref d, false, AF_INET6, TCP_TABLE_OWNER_PID_ALL, 0);
+        }, 60);
+        if (v6 != null)
+        {
+            int count = BitConverter.ToInt32(v6, 0);
+            for (int i = 0; i < count; i++)
+            {
+                int off = 4 + i * 60;
+                if (off + 60 > v6.Length) break;
+                int state = BitConverter.ToInt32(v6, off);
+                int localPort = NetworkPort(v6, off + 20);
+                var remoteBytes = new byte[16];
+                Array.Copy(v6, off + 24, remoteBytes, 0, 16);
+                string remoteText;
+                try { remoteText = new System.Net.IPAddress(remoteBytes).ToString(); }
+                catch { remoteText = "::"; }
+                int remotePort = NetworkPort(v6, off + 44);
+                int pid = BitConverter.ToInt32(v6, off + 56);
+                if (pid > 0) list.Add((pid, StateName(state), localPort, remotePort, remoteText));
+            }
+        }
+        return list;
+    }
+
+    private static string FormatV4(int raw)
+    {
+        var bytes = BitConverter.GetBytes(raw);
+        return bytes[0] + "." + bytes[1] + "." + bytes[2] + "." + bytes[3];
+    }
+
+    private static string StateName(int state) => state switch
+    {
+        1 => "ESTABLISHED",
+        2 => "SYN_SENT",
+        3 => "SYN_RECEIVED",
+        4 => "FIN_WAIT_1",
+        5 => "FIN_WAIT_2",
+        6 => "TIME_WAIT",
+        7 => "CLOSED",
+        8 => "CLOSE_WAIT",
+        9 => "LAST_ACK",
+        10 => "LISTEN",
+        11 => "CLOSING",
+        12 => "DELETE_TCB",
+        _ => "UNKNOWN",
+    };
+
+    internal static int PortFromNetwork(int raw)
+    {
+        int v = raw & 0xFFFF;
+        return ((v & 0xFF) << 8) | ((v >> 8) & 0xFF);
+    }
+}

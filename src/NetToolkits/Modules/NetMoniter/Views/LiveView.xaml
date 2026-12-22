@@ -1,0 +1,168 @@
+<UserControl x:Class="NetToolkits.Modules.NetMoniter.Views.LiveView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:NetToolkits.Modules.NetMoniter.Controls">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="2*" MinHeight="180"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="3*" MinHeight="160"/>
+        </Grid.RowDefinitions>
+
+        <!-- Summary cards -->
+        <Grid Grid.Row="0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="12"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="12"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="12"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="12"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <Border Grid.Column="0" Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Text="实时下载" Style="{StaticResource CardTitle}"/>
+                    <TextBlock x:Name="TotalDown" Text="0 B/s" Style="{StaticResource CardValue}" Foreground="{StaticResource RxBrush}" FontSize="20"/>
+                    <TextBlock x:Name="TotalDownTotal" Text="本次会话 0 B" Style="{StaticResource Muted}" Margin="0,4,0,0"/>
+                </StackPanel>
+            </Border>
+            <Border Grid.Column="2" Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Text="实时上传" Style="{StaticResource CardTitle}"/>
+                    <TextBlock x:Name="TotalUp" Text="0 B/s" Style="{StaticResource CardValue}" Foreground="{StaticResource TxBrush}" FontSize="20"/>
+                    <TextBlock x:Name="TotalUpTotal" Text="本次会话 0 B" Style="{StaticResource Muted}" Margin="0,4,0,0"/>
+                </StackPanel>
+            </Border>
+            <Border Grid.Column="4" Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Text="本次会话合计" Style="{StaticResource CardTitle}"/>
+                    <TextBlock x:Name="SessionTotal" Text="0 B" Style="{StaticResource CardValue}" Foreground="{StaticResource AccentBrush}" FontSize="20"/>
+                    <TextBlock x:Name="SessionSplit" Text="↓ 0 B · ↑ 0 B" Style="{StaticResource Muted}" Margin="0,4,0,0"/>
+                </StackPanel>
+            </Border>
+            <Border Grid.Column="6" Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Text="今日累计" Style="{StaticResource CardTitle}"/>
+                    <TextBlock x:Name="TodayTotal" Text="0 B" Style="{StaticResource CardValue}" FontSize="20"/>
+                    <TextBlock x:Name="TodaySplit" Text="↓ 0 B · ↑ 0 B" Style="{StaticResource Muted}" Margin="0,4,0,0"/>
+                </StackPanel>
+            </Border>
+            <Border Grid.Column="8" Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Text="本月累计" Style="{StaticResource CardTitle}"/>
+                    <TextBlock x:Name="MonthTotal" Text="0 B" Style="{StaticResource CardValue}" FontSize="20"/>
+                    <TextBlock x:Name="MonthSplit" Text="↓ 0 B · ↑ 0 B" Style="{StaticResource Muted}" Margin="0,4,0,0"/>
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- Live chart -->
+        <Border Grid.Row="1" Style="{StaticResource Panel}" Padding="10,12,10,6" Margin="0,12,0,0">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+                <Grid Margin="6,0,6,4">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="实时速率" FontSize="13.5" FontWeight="SemiBold"/>
+                        <StackPanel Orientation="Horizontal" Margin="16,0,0,0">
+                            <Ellipse Width="8" Height="8" Fill="{StaticResource RxBrush}" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                            <TextBlock Text="下载" Style="{StaticResource Muted}"/>
+                            <Ellipse Width="8" Height="8" Fill="{StaticResource TxBrush}" VerticalAlignment="Center" Margin="14,0,5,0"/>
+                            <TextBlock Text="上传" Style="{StaticResource Muted}"/>
+                        </StackPanel>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <TextBlock x:Name="ModeBadge" Text="标准模式（估算）" Style="{StaticResource Muted}" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                        <ComboBox x:Name="WindowCombo" Width="96" SelectedIndex="2" SelectionChanged="OnWindowChanged" FontSize="11.5">
+                            <ComboBoxItem Content="1 分钟" Tag="60"/>
+                            <ComboBoxItem Content="2 分钟" Tag="120"/>
+                            <ComboBoxItem Content="5 分钟" Tag="300"/>
+                            <ComboBoxItem Content="10 分钟" Tag="600"/>
+                        </ComboBox>
+                    </StackPanel>
+                </Grid>
+                <controls:ChartControl x:Name="LiveChart" Grid.Row="1" TimeWindowSeconds="300"/>
+            </Grid>
+        </Border>
+
+        <!-- Process list header -->
+        <Grid Grid.Row="2" Margin="0,16,0,8">
+            <TextBlock Text="进程流量排行" FontSize="14" FontWeight="SemiBold"/>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <TextBox x:Name="FilterBox" Width="210" Margin="0,0,10,0" TextChanged="OnFilterChanged" Tag="filter"/>
+                <ComboBox x:Name="SortCombo" Width="118" SelectedIndex="0" SelectionChanged="OnSortChanged">
+                    <ComboBoxItem Content="实时速率"/>
+                    <ComboBoxItem Content="会话下载"/>
+                    <ComboBoxItem Content="会话上传"/>
+                    <ComboBoxItem Content="会话合计"/>
+                </ComboBox>
+            </StackPanel>
+        </Grid>
+
+        <Border Grid.Row="3" Style="{StaticResource Panel}" Padding="0,4,0,0">
+            <Grid>
+                <DataGrid x:Name="ProcessGrid" SelectedCellsChanged="OnProcessSelected">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="#" Binding="{Binding Rank}" Width="46"/>
+                        <DataGridTemplateColumn Header="进程" Width="*">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <StackPanel Orientation="Horizontal">
+                                        <Ellipse Width="7" Height="7" Fill="{StaticResource TxBrush}" VerticalAlignment="Center" Margin="0,0,9,0"/>
+                                        <TextBlock Text="{Binding Name}" VerticalAlignment="Center" FontWeight="SemiBold"/>
+                                        <TextBlock Text="{Binding PidText}" Style="{StaticResource Muted}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTemplateColumn Header="实时下载" Width="130">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding RxRate}" Foreground="{StaticResource RxBrush}" FontSize="12.5"/>
+                                        <Border Height="3" CornerRadius="2" Background="{DynamicResource LineBrush}" HorizontalAlignment="Left" Width="100" Margin="0,3,0,0">
+                                            <Border Background="{StaticResource RxBrush}" CornerRadius="2" HorizontalAlignment="Left" Width="{Binding RxBar}" />
+                                        </Border>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTemplateColumn Header="实时上传" Width="130">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding TxRate}" Foreground="{StaticResource TxBrush}" FontSize="12.5"/>
+                                        <Border Height="3" CornerRadius="2" Background="{DynamicResource LineBrush}" HorizontalAlignment="Left" Width="100" Margin="0,3,0,0">
+                                            <Border Background="{StaticResource TxBrush}" CornerRadius="2" HorizontalAlignment="Left" Width="{Binding TxBar}"/>
+                                        </Border>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTextColumn Header="会话下载" Binding="{Binding SessionRx}" Width="104"/>
+                        <DataGridTextColumn Header="会话上传" Binding="{Binding SessionTx}" Width="104"/>
+                        <DataGridTextColumn Header="会话合计" Binding="{Binding SessionTotal}" Width="104"/>
+                        <DataGridTextColumn Header="路径" Binding="{Binding Path}" Width="260">
+                            <DataGridTextColumn.ElementStyle>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="{StaticResource MutedBrush}"/>
+                                    <Setter Property="FontSize" Value="11.5"/>
+                                    <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+                                    <Setter Property="ToolTip" Value="{Binding Path}"/>
+                                </Style>
+                            </DataGridTextColumn.ElementStyle>
+                        </DataGridTextColumn>
+                    </DataGrid.Columns>
+                </DataGrid>
+                <TextBlock x:Name="EmptyHint" Text="正在等待网络活动…" Style="{StaticResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

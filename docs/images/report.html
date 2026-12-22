@@ -1,0 +1,88 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<title>近 7 天流量报告 - NetPulse</title>
+<style>
+:root{--bg:#0b1120;--panel:#111a2e;--line:#1f2c49;--text:#e6edf7;--muted:#8494ad;--rx:#22d3ee;--tx:#3ddc97;--accent:#ffb02e}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:'Microsoft YaHei UI','Segoe UI',system-ui,sans-serif;padding:28px}
+h1{font-size:22px;margin:0 0 4px}h2{font-size:15px;color:#b9c7dc;margin:28px 0 10px;font-weight:600}
+.sub{color:var(--muted);font-size:12.5px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-top:18px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.card .k{color:var(--muted);font-size:12px}.card .v{font-size:22px;font-weight:700;margin-top:6px}
+.card .v.rx{color:var(--rx)}.card .v.tx{color:var(--tx)}.card .v.tot{color:var(--accent)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;overflow:auto}
+table{border-collapse:collapse;width:100%%;font-size:13px}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+th{color:var(--muted);font-weight:500;font-size:12px;position:sticky;top:0;background:var(--panel)}
+td.num{text-align:right;font-variant-numeric:tabular-nums}
+tr:hover td{background:#16223b}
+.rank{color:var(--muted);width:40px}
+.bar{display:inline-block;height:8px;border-radius:4px;margin-right:6px;vertical-align:middle}
+.bar.rx{background:var(--rx)}.bar.tx{background:var(--tx)}
+.path{color:var(--muted);font-size:11.5px;max-width:420px;overflow:hidden;text-overflow:ellipsis}
+.note{margin-top:22px;color:var(--muted);font-size:11.5px;line-height:1.7}
+.legend{font-size:11.5px;color:var(--muted);margin-top:6px}
+footer{margin-top:26px;color:#5b6a83;font-size:11px}
+
+</style></head><body>
+<h1>近 7 天流量报告</h1>
+<div class="sub">统计范围：2026-12-15 00:00 ~ 2026-12-21 21:42　·　生成时间：2026-12-21 21:42:02　·　进程数：7</div>
+<div class="sub" style="color:#ffb02e;margin-top:8px">注意：标准模式下的字节数为估算值（未提权无法获取精确的按进程字节计数）。</div>
+<div class="cards">
+<div class="card"><div class="k">总流量</div><div class="v tot">21.8 GB</div></div>
+<div class="card"><div class="k">下载</div><div class="v rx">17.3 GB</div></div>
+<div class="card"><div class="k">上传</div><div class="v tx">4.6 GB</div></div>
+<div class="card"><div class="k">平均速率</div><div class="v">38.4 KB/s</div></div>
+<div class="card"><div class="k">流量最高的进程</div><div class="v" style="font-size:17px">chrome</div></div>
+</div>
+<h2>流量趋势</h2>
+<div class="panel">
+<svg viewBox="0 0 960 260" width="100%" height="260" xmlns="http://www.w3.org/2000/svg" font-family="'Segoe UI','Microsoft YaHei UI',sans-serif">
+<line x1="66" y1="12" x2="944" y2="12" stroke="#24314d" stroke-dasharray="3 4"/>
+<text x="58" y="16" fill="#8494ad" font-size="11" text-anchor="end">3.1GB</text>
+<line x1="66" y1="67.5" x2="944" y2="67.5" stroke="#24314d" stroke-dasharray="3 4"/>
+<text x="58" y="71.5" fill="#8494ad" font-size="11" text-anchor="end">2.3GB</text>
+<line x1="66" y1="123" x2="944" y2="123" stroke="#24314d" stroke-dasharray="3 4"/>
+<text x="58" y="127" fill="#8494ad" font-size="11" text-anchor="end">1.5GB</text>
+<line x1="66" y1="178.5" x2="944" y2="178.5" stroke="#24314d" stroke-dasharray="3 4"/>
+<text x="58" y="182.5" fill="#8494ad" font-size="11" text-anchor="end">792MB</text>
+<line x1="66" y1="234" x2="944" y2="234" stroke="#24314d" stroke-dasharray="3 4"/>
+<text x="58" y="238" fill="#8494ad" font-size="11" text-anchor="end">0</text>
+<rect x="109.7" y="40.1" width="18" height="193.9" fill="#22d3ee" rx="2"><title>12-15 下载 2.7 GB</title></rect>
+<rect x="129.7" y="183.1" width="18" height="50.9" fill="#3ddc97" rx="2"><title>12-15 上传 725.9 MB</title></rect>
+<text x="128.7" y="252" fill="#8494ad" font-size="10.5" text-anchor="middle">12-15</text>
+<rect x="235.1" y="61.2" width="18" height="172.8" fill="#22d3ee" rx="2"><title>12-16 下载 2.4 GB</title></rect>
+<rect x="255.1" y="187.1" width="18" height="46.9" fill="#3ddc97" rx="2"><title>12-16 上传 669.9 MB</title></rect>
+<text x="254.1" y="252" fill="#8494ad" font-size="10.5" text-anchor="middle">12-16</text>
+<rect x="360.6" y="42.3" width="18" height="191.7" fill="#22d3ee" rx="2"><title>12-17 下载 2.7 GB</title></rect>
+<rect x="380.6" y="185" width="18" height="49" fill="#3ddc97" rx="2"><title>12-17 上传 699.7 MB</title></rect>
+<text x="379.6" y="252" fill="#8494ad" font-size="10.5" text-anchor="middle">12-17</text>
+<rect x="486" y="39.5" width="18" height="194.5" fill="#22d3ee" rx="2"><title>12-18 下载 2.7 GB</title></rect>
+<rect x="506" y="180.1" width="18" height="53.9" fill="#3ddc97" rx="2"><title>12-18 上传 769.4 MB</title></rect>
+<text x="505" y="252" fill="#8494ad" font-size="10.5" text-anchor="middle">12-18</text>
+<rect x="611.4" y="46.9" width="18" height="187.1" fill="#22d3ee" rx="2"><title>12-19 下载 2.6 GB</title></rect>
+<rect x="631.4" y="185.1" width="18" height="48.9" fill="#3ddc97" rx="2"><title>12-19 上传 697.9 MB</title></rect>
+<text x="630.4" y="252" fill="#8494ad" font-size="10.5" text-anchor="middle">12-19</text>
+<rect x="736.9" y="32.2" width="18" height="201.8" fill="#22d3ee" rx="2"><title>12-20 下载 2.8 GB</title></rect>
+<rect x="756.9" y="182.9" width="18" height="51.1" fill="#3ddc97" rx="2"><title>12-20 上传 729.3 MB</title></rect>
+<text x="755.9" y="252" fill="#8494ad" font-size="10.5" text-anchor="middle">12-20</text>
+<rect x="862.3" y="111.8" width="18" height="122.2" fill="#22d3ee" rx="2"><title>12-21 下载 1.7 GB</title></rect>
+<rect x="882.3" y="200.4" width="18" height="33.6" fill="#3ddc97" rx="2"><title>12-21 上传 479.8 MB</title></rect>
+<text x="881.3" y="252" fill="#8494ad" font-size="10.5" text-anchor="middle">12-21</text>
+</svg>
+
+<div class="legend"><span class="bar rx" style="width:10px;height:10px"></span>下载　<span class="bar tx" style="width:10px;height:10px"></span>上传</div>
+</div>
+<h2>进程排行</h2>
+<div class="panel"><table><thead><tr><th>#</th><th>进程</th><th>路径</th><th style="text-align:right">下载</th><th style="text-align:right">上传</th><th style="text-align:right">合计</th><th>占比</th></tr></thead><tbody>
+<tr><td class="rank">1</td><td>chrome</td><td class="path" title="C:\Program Files\Google\Chrome\Application\chrome.exe">C:\Program Files\Google\Chrome\Application\chrome.exe</td><td class="num">9.1 GB</td><td class="num">1.1 GB</td><td class="num">10.2 GB</td><td><span class="bar" style="width:140px;background:linear-gradient(90deg,var(--rx),var(--tx))"></span>46.5%</td></tr>
+<tr><td class="rank">2</td><td>msedge</td><td class="path" title="C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe">C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe</td><td class="num">4.5 GB</td><td class="num">239.0 MB</td><td class="num">4.7 GB</td><td><span class="bar" style="width:65px;background:linear-gradient(90deg,var(--rx),var(--tx))"></span>21.5%</td></tr>
+<tr><td class="rank">3</td><td>WeChat</td><td class="path" title="C:\Program Files\Tencent\WeChat\WeChat.exe">C:\Program Files\Tencent\WeChat\WeChat.exe</td><td class="num">1.0 GB</td><td class="num">2.8 GB</td><td class="num">3.9 GB</td><td><span class="bar" style="width:54px;background:linear-gradient(90deg,var(--rx),var(--tx))"></span>17.8%</td></tr>
+<tr><td class="rank">4</td><td>Code</td><td class="path" title="C:\Users\demo\AppData\Local\Programs\Microsoft VS Code\Code.exe">C:\Users\demo\AppData\Local\Programs\Microsoft VS Code\Code.exe</td><td class="num">1.3 GB</td><td class="num">164.1 MB</td><td class="num">1.5 GB</td><td><span class="bar" style="width:20px;background:linear-gradient(90deg,var(--rx),var(--tx))"></span>6.8%</td></tr>
+<tr><td class="rank">5</td><td>steam</td><td class="path" title="C:\Program Files (x86)\Steam\steam.exe">C:\Program Files (x86)\Steam\steam.exe</td><td class="num">765.8 MB</td><td class="num">38.3 MB</td><td class="num">804.1 MB</td><td><span class="bar" style="width:11px;background:linear-gradient(90deg,var(--rx),var(--tx))"></span>3.6%</td></tr>
+<tr><td class="rank">6</td><td>OneDrive</td><td class="path" title="C:\Program Files\Microsoft OneDrive\OneDrive.exe">C:\Program Files\Microsoft OneDrive\OneDrive.exe</td><td class="num">487.3 MB</td><td class="num">152.1 MB</td><td class="num">639.5 MB</td><td><span class="bar" style="width:9px;background:linear-gradient(90deg,var(--rx),var(--tx))"></span>2.9%</td></tr>
+<tr><td class="rank">7</td><td>svchost</td><td class="path" title="C:\Windows\System32\svchost.exe">C:\Windows\System32\svchost.exe</td><td class="num">114.5 MB</td><td class="num">80.4 MB</td><td class="num">194.9 MB</td><td><span class="bar" style="width:3px;background:linear-gradient(90deg,var(--rx),var(--tx))"></span>0.9%</td></tr>
+</tbody></table></div>
+<div class="note">数据说明：<br>1. 实时流量在内存中按秒聚合，历史数据按进程会话持久化到本地 SQLite 数据库（默认保留 30 天）。<br>2. 增强模式（管理员 + 内核网络 ETW）提供精确的按进程字节统计；标准模式基于系统网卡计数器与进程套接字加权估算。<br>3. 报告由 NetPulse 自动生成，可离线查看。</div>
+<footer>NetPulse v1.0.0 · 生成于 2026-12-21 21:42:02</footer>
+</body></html>

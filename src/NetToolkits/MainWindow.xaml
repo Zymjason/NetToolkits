@@ -1,0 +1,261 @@
+<Window x:Class="NetToolkits.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="clr-namespace:NetToolkits.Modules.NetMoniter.Views"
+        xmlns:tk="clr-namespace:NetToolkits.Views"
+        Title="NetToolkits" Height="860" Width="1380" MinHeight="640" MinWidth="1080"
+        WindowStartupLocation="CenterScreen"
+        WindowStyle="None" ResizeMode="CanResize" AllowsTransparency="False"
+        Background="{DynamicResource BgBrush}"
+        Foreground="{DynamicResource TextBrush}"
+        FontFamily="Microsoft YaHei UI"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
+        Icon="Assets/app.ico">
+    <Window.Resources>
+        <Style x:Key="CaptionButton" TargetType="Button">
+            <Setter Property="Width" Value="34"/>
+            <Setter Property="Height" Value="28"/>
+            <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontFamily" Value="Microsoft YaHei UI"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" CornerRadius="6" Background="Transparent">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource HoverBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ModuleTab" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="FontFamily" Value="Microsoft YaHei UI"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Margin" Value="0,0,4,0"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Bd" CornerRadius="8" Padding="14,7" Background="Transparent">
+                            <ContentPresenter VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource HoverBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SelectedBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource SelectedTextBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Border x:Name="RootBorder" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" Background="{DynamicResource BgBrush}">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="46"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <!-- ===== Title bar (drag / double-click maximize / window buttons) ===== -->
+            <Grid x:Name="TitleBar" Grid.Row="0" Background="{DynamicResource SidebarBrush}" MouseLeftButtonDown="OnTitleBarMouseDown">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Orientation="Horizontal" Margin="14,0,0,0" VerticalAlignment="Center">
+                    <Border Width="26" Height="26" CornerRadius="7" Background="{DynamicResource SelectedBrush}">
+                        <TextBlock Text="⇅" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource SelectedTextBrush}"/>
+                    </Border>
+                    <TextBlock Text="NetToolkits" FontSize="14" FontWeight="SemiBold" Margin="9,0,0,0" VerticalAlignment="Center"/>
+                    <Border x:Name="BetaBadge" Style="{StaticResource Pill}" Padding="7,2" Margin="9,0,0,0" VerticalAlignment="Center" Background="{DynamicResource PillWarnBrush}" Visibility="Collapsed">
+                        <TextBlock Text="预发布" FontSize="10" Foreground="{DynamicResource AccentBrush}"/>
+                    </Border>
+                    <TextBlock x:Name="VersionText" Style="{StaticResource Muted}" FontSize="10.5" Margin="9,0,0,0" VerticalAlignment="Center"/>
+                </StackPanel>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <RadioButton x:Name="ModMoniter" Style="{StaticResource ModuleTab}" GroupName="Module" IsChecked="True" Checked="OnModuleChanged" Tag="moniter">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="◉" Margin="0,0,7,0" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                            <TextBlock Text="NetMoniter" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton x:Name="ModNoder" Style="{StaticResource ModuleTab}" GroupName="Module" Checked="OnModuleChanged" Tag="noder">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="⬡" Margin="0,0,7,0" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                            <TextBlock Text="NetNoder" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton x:Name="ModCapture" Style="{StaticResource ModuleTab}" GroupName="Module" Checked="OnModuleChanged" Tag="capture">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="⇄" Margin="0,0,7,0" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                            <TextBlock Text="NetCapture" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                        </StackPanel>
+                    </RadioButton>
+                </StackPanel>
+
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
+                    <Border Style="{StaticResource Pill}" Margin="0,0,8,0" Background="{DynamicResource PanelAltBrush}">
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse x:Name="StatusDot" Width="7" Height="7" Fill="{DynamicResource TxBrush}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                            <TextBlock x:Name="StatusText" Text="采集中" FontSize="11.5"/>
+                        </StackPanel>
+                    </Border>
+                    <Button Content="暂停" Style="{StaticResource FlatButton}" Padding="10,4" Click="OnPauseClick" x:Name="PauseButton" Margin="0,0,6,0"/>
+                    <Button x:Name="FloatButton" Content="▭" Style="{StaticResource CaptionButton}" Click="OnFloatingClick" ToolTip="悬浮窗"/>
+                    <Button x:Name="TopButton" Content="📌" Style="{StaticResource CaptionButton}" Click="OnTopClick" ToolTip="窗口置顶"/>
+                    <Button x:Name="ThemeButton" Content="◐" Style="{StaticResource CaptionButton}" Click="OnThemeClick" ToolTip="切换深浅色"/>
+                    <Button x:Name="FullButton" Content="⛶" Style="{StaticResource CaptionButton}" Click="OnFullScreenClick" ToolTip="全屏 (F11)"/>
+                    <Button Content="─" Style="{StaticResource CaptionButton}" Click="OnMinimizeClick" ToolTip="最小化"/>
+                    <Button x:Name="MaxButton" Content="□" Style="{StaticResource CaptionButton}" Click="OnMaximizeClick" ToolTip="最大化"/>
+                    <Button Content="✕" Style="{StaticResource CaptionButton}" Click="OnCloseClick" ToolTip="关闭"/>
+                </StackPanel>
+            </Grid>
+
+            <!-- ===== Body ===== -->
+            <Grid Grid.Row="1">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition x:Name="SidebarColumn" Width="212"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <Border x:Name="Sidebar" Grid.Column="0" Background="{DynamicResource SidebarBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,1,0">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+
+                        <TextBlock x:Name="ModuleLabel" Text="NetMoniter · 流量监控" Style="{StaticResource Muted}" Margin="20,16,14,10" FontSize="11"/>
+
+                        <StackPanel x:Name="MoniterNav" Grid.Row="1">
+                            <RadioButton x:Name="NavLive" Style="{StaticResource NavButton}" GroupName="Nav" IsChecked="True" Checked="OnNavChanged" Tag="live">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="◉" Margin="0,0,10,0" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                                    <TextBlock Text="实时监控" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                                </StackPanel>
+                            </RadioButton>
+                            <RadioButton x:Name="NavStats" Style="{StaticResource NavButton}" GroupName="Nav" Checked="OnNavChanged" Tag="stats">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="▤" Margin="0,0,10,0" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                                    <TextBlock Text="流量统计" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                                </StackPanel>
+                            </RadioButton>
+                            <RadioButton x:Name="NavReports" Style="{StaticResource NavButton}" GroupName="Nav" Checked="OnNavChanged" Tag="reports">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="⭳" Margin="0,0,10,0" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                                    <TextBlock Text="报告导出" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                                </StackPanel>
+                            </RadioButton>
+                            <RadioButton x:Name="NavAlerts" Style="{StaticResource NavButton}" GroupName="Nav" Checked="OnNavChanged" Tag="alerts">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="⚠" Margin="0,0,10,0" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                                    <TextBlock Text="告警中心" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                                </StackPanel>
+                            </RadioButton>
+                            <RadioButton x:Name="NavSettings" Style="{StaticResource NavButton}" GroupName="Nav" Checked="OnNavChanged" Tag="settings">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="⚙" Margin="0,0,10,0" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                                    <TextBlock Text="设置" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                                </StackPanel>
+                            </RadioButton>
+                        </StackPanel>
+
+                        <StackPanel x:Name="NoderNav" Grid.Row="1" Visibility="Collapsed">
+                            <RadioButton x:Name="NavNoderCheck" Style="{StaticResource NavButton}" GroupName="Nav" Checked="OnNavChanged" Tag="noder-check">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="⬡" Margin="0,0,10,0" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                                    <TextBlock Text="可用性检测" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                                </StackPanel>
+                            </RadioButton>
+                            <RadioButton x:Name="NavNoderReports" Style="{StaticResource NavButton}" GroupName="Nav" Checked="OnNavChanged" Tag="noder-reports">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="▤" Margin="0,0,10,0" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                                    <TextBlock Text="观测记录" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                                </StackPanel>
+                            </RadioButton>
+                        </StackPanel>
+
+                        <StackPanel x:Name="CaptureNav" Grid.Row="1" Visibility="Collapsed">
+                            <RadioButton x:Name="NavCaptureLive" Style="{StaticResource NavButton}" GroupName="Nav" Checked="OnNavChanged" Tag="capture-live">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="⇄" Margin="0,0,10,0" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                                    <TextBlock Text="抓包会话" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                                </StackPanel>
+                            </RadioButton>
+                            <RadioButton x:Name="NavCaptureHttps" Style="{StaticResource NavButton}" GroupName="Nav" Checked="OnNavChanged" Tag="capture-https">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="⚿" Margin="0,0,10,0" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                                    <TextBlock Text="HTTPS 解密" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                                </StackPanel>
+                            </RadioButton>
+                        </StackPanel>
+
+                        <StackPanel Grid.Row="2" Margin="12,10,12,14">
+                            <Button Content="关于 NetToolkits" Style="{StaticResource FlatButton}" Click="OnAboutClick" HorizontalAlignment="Stretch"/>
+                            <Border x:Name="ModeCard" Style="{StaticResource Card}" Margin="0,8,0,0" Padding="13,11">
+                                <StackPanel>
+                                    <TextBlock Text="采集模式" Style="{StaticResource CardTitle}"/>
+                                    <TextBlock x:Name="ModeTitle" Text="标准模式" FontSize="14" FontWeight="SemiBold" Margin="0,5,0,2"/>
+                                    <TextBlock x:Name="ModeDetail" Style="{StaticResource Muted}" TextWrapping="Wrap" Text="按进程估算流量，无需管理员权限。"/>
+                                    <Button x:Name="ElevateButton" Style="{StaticResource PrimaryButton}" Content="以管理员身份重启" Margin="0,9,0,0" Click="OnElevateClick"/>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <Grid x:Name="ContentHost" Grid.Column="1">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <Grid Grid.Row="0" Margin="24,16,24,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock x:Name="PageTitle" Text="实时监控" Style="{StaticResource TitleText}" FontSize="20"/>
+                            <TextBlock x:Name="PageSubtitle" Text="按进程统计上传与下载流量" Style="{StaticResource Muted}" Margin="0,3,0,0"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <Grid x:Name="PageHost" Grid.Row="1" Margin="24,14,24,12">
+                        <views:LiveView x:Name="LivePanel"/>
+                        <views:StatsView x:Name="StatsPanel" Visibility="Collapsed"/>
+                        <views:ReportsView x:Name="ReportsPanel" Visibility="Collapsed"/>
+                        <tk:AlertsView x:Name="AlertsPanel" Visibility="Collapsed"/>
+                        <tk:NetNoderView x:Name="NoderPanel" Visibility="Collapsed"/>
+                        <tk:NetCaptureView x:Name="CapturePanel" Visibility="Collapsed"/>
+                        <views:SettingsView x:Name="SettingsPanel" Visibility="Collapsed"/>
+                    </Grid>
+
+                    <Border Grid.Row="2" Padding="24,0,24,10">
+                        <TextBlock x:Name="FooterText" Style="{StaticResource Muted}" Text="就绪"/>
+                    </Border>
+                </Grid>
+            </Grid>
+        </Grid>
+    </Border>
+</Window>

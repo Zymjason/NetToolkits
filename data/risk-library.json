@@ -1,0 +1,12 @@
+﻿{
+  "version": "1.0",
+  "updated": "2026-12",
+  "rules": [
+    { "id": "pcdn-generic", "name": "PCDN 类客户端特征", "process": ["pcdn","nodecache","edgecache"], "publisher": [], "keywords": ["pcdn","边缘节点","带宽共享"], "category": "pcdn", "score": 70, "note": "进程名或路径包含 PCDN 特征" },
+    { "id": "bandwidth-sharing", "name": "带宽共享客户端", "process": ["bandwidth","xunlei"], "publisher": [], "keywords": ["共享带宽","闲置流量"], "category": "pcdn", "score": 75, "note": "以共享上行带宽换取收益" },
+    { "id": "mining-kit", "name": "算力/挖矿组件", "process": ["xmrig","miner","cpuminer"], "publisher": [], "keywords": ["stratum","pool"], "category": "mining", "score": 85, "note": "挖矿程序通常持续上行" },
+    { "id": "cloud-drive-sync", "name": "云盘同步", "process": ["onedrive","dropbox","baidunetdisk"], "publisher": [], "keywords": [], "category": "upload", "score": 40, "note": "备份上行属正常行为，仅提示" },
+    { "id": "proxy-node", "name": "代理/加速节点", "process": ["clash","v2ray","xray","sing-box"], "publisher": [], "keywords": [], "category": "proxy", "score": 55, "note": "代理流量已尽量归属于直连应用" },
+    { "id": "svc-host-upload", "name": "系统宿主异常上行", "process": ["svchost","rundll32"], "publisher": [], "keywords": [], "category": "pcdn", "score": 45, "note": "需结合行为规则判断" }
+  ]
+}

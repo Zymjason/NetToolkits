@@ -1,0 +1,70 @@
+<Window x:Class="NetToolkits.Views.EulaWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="NetToolkits 最终用户许可协议" Width="880" Height="680" MinWidth="640" MinHeight="480"
+        WindowStartupLocation="CenterScreen" WindowStyle="None" ResizeMode="CanResize"
+        Background="{DynamicResource BgBrush}" Foreground="{DynamicResource TextBrush}"
+        FontFamily="Microsoft YaHei UI" UseLayoutRounding="True" SnapsToDevicePixels="True"
+        Icon="../Assets/app.ico">
+    <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="10" Background="{DynamicResource BgBrush}">
+        <Grid Margin="1">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <!-- draggable header -->
+            <Grid Grid.Row="0" Background="{DynamicResource SidebarBrush}" MouseLeftButtonDown="OnHeaderMouseDown" Height="52">
+                <StackPanel Orientation="Horizontal" Margin="20,0,0,0" VerticalAlignment="Center">
+                    <TextBlock Text="最终用户许可协议" FontSize="16" FontWeight="SemiBold"/>
+                    <Border Style="{StaticResource Pill}" Margin="10,0,0,0" Padding="8,2" Background="{DynamicResource PillWarnBrush}" VerticalAlignment="Center">
+                        <TextBlock x:Name="VersionLabel" Text="EULA v1" FontSize="10.5" Foreground="{DynamicResource AccentBrush}"/>
+                    </Border>
+                </StackPanel>
+                <Button Content="✕" HorizontalAlignment="Right" Width="34" Height="28" Margin="0,0,10,0"
+                        Style="{StaticResource FlatButton}" Padding="0" Click="OnDeclineClick" ToolTip="不同意并退出"/>
+            </Grid>
+
+            <Grid Grid.Row="1" Margin="20,14,20,0">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <Border Grid.Row="0" Background="{DynamicResource PillWarnBrush}" CornerRadius="8" Padding="12,9" Margin="0,0,0,12">
+                    <TextBlock TextWrapping="Wrap" FontSize="12"
+                               Foreground="{DynamicResource AccentBrush}"
+                               Text="请完整阅读以下条款。必须滚动到协议末尾，「我已阅读并同意」按钮才会启用；不同意则程序退出。"/>
+                </Border>
+
+                <Border Grid.Row="1" Style="{StaticResource Panel}">
+                    <ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                  Padding="18,14" ScrollChanged="OnScrollChanged">
+                        <StackPanel>
+                            <TextBlock x:Name="Content" TextWrapping="Wrap" LineHeight="21" FontSize="12.5"/>
+                            <Border x:Name="EndMarker" Height="1" Background="Transparent" Margin="0,12,0,0"/>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Border>
+            </Grid>
+
+            <Grid Grid.Row="2" Margin="20,14,20,18">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                    <TextBlock x:Name="HintText" Text="请向下滚动阅读全部条款" Style="{StaticResource Muted}" FontSize="11.5"/>
+                    <TextBlock Text="协议版本与同意时间会保存在本机 settings.json 中，可随时在「设置 → 法律与条款」重读。"
+                               Style="{StaticResource Muted}" FontSize="10.5" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                    <Button Content="不同意并退出" Style="{StaticResource FlatButton}" Padding="16,9" Click="OnDeclineClick" Margin="0,0,10,0"/>
+                    <Button x:Name="AcceptButton" Content="我已阅读并同意" Style="{StaticResource PrimaryButton}" Padding="18,9"
+                            Click="OnAcceptClick" IsEnabled="False" FontWeight="SemiBold"/>
+                </StackPanel>
+            </Grid>
+        </Grid>
+    </Border>
+</Window>

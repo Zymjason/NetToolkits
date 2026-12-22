@@ -1,0 +1,37 @@
+<Project>
+
+  <!--
+    Project-wide build identity for NetToolkits.
+
+    Version rule (see docs/VERSIONING.md):
+      a.b.c[-beta]
+        a  major: bumped ONLY when a new module is added
+        b  minor: bumped when a module gains a functional capability
+        c  patch: bug fixes, UI / performance / wording polish
+        -beta suffix: mandatory while a == 0 (test builds), forbidden from a >= 1
+
+    NetToolkits 0.1.0-beta ships three modules (NetMoniter, NetNoder, NetCapture).
+  -->
+  <PropertyGroup>
+    <NetToolkitsMajor>0</NetToolkitsMajor>
+    <NetToolkitsMinor>1</NetToolkitsMinor>
+    <NetToolkitsPatch>0</NetToolkitsPatch>
+    <NetToolkitsIsBeta Condition="'$(NetToolkitsMajor)' == '0'">true</NetToolkitsIsBeta>
+
+    <NetToolkitsVersion>$(NetToolkitsMajor).$(NetToolkitsMinor).$(NetToolkitsPatch)</NetToolkitsVersion>
+    <Version>$(NetToolkitsVersion)</Version>
+    <VersionSuffix Condition="'$(NetToolkitsIsBeta)' == 'true'">beta</VersionSuffix>
+    <InformationalVersion Condition="'$(VersionSuffix)' != ''">$(NetToolkitsVersion)-$(VersionSuffix)</InformationalVersion>
+    <InformationalVersion Condition="'$(VersionSuffix)' == ''">$(NetToolkitsVersion)</InformationalVersion>
+
+    <FileVersion>$(NetToolkitsVersion).0</FileVersion>
+    <AssemblyVersion>$(NetToolkitsVersion).0</AssemblyVersion>
+
+    <Product>NetToolkits</Product>
+    <Company>NetToolkits</Company>
+    <Copyright>Copyright © 2026 NetToolkits contributors</Copyright>
+    <RepositoryUrl>https://github.com/Zymjason/NetToolkits</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+  </PropertyGroup>
+</Project>

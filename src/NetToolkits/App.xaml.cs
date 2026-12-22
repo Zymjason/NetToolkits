@@ -1,0 +1,431 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Windows;
+using System.Windows.Threading;
+using NetToolkits.Controls;
+using NetToolkits.Modules.NetMoniter.Data;
+using NetToolkits.Modules.NetMoniter.Services;
+using NetToolkits.Modules.NetMoniter.Views;
+using NetToolkits.Services;
+using NetToolkits.Views;
+using Application = System.Windows.Application;
+using MessageBox = System.Windows.MessageBox;
+using MessageBoxButton = System.Windows.MessageBoxButton;
+using MessageBoxImage = System.Windows.MessageBoxImage;
+using StartupEventArgs = System.Windows.StartupEventArgs;
+using ExitEventArgs = System.Windows.ExitEventArgs;
+using DispatcherUnhandledExceptionEventArgs = System.Windows.Threading.DispatcherUnhandledExceptionEventArgs;
+
+namespace NetToolkits;
+
+/// <summary>Application entry point: licence gate, storage, sampling, tray, floating window and shell.</summary>
+public partial class App : Application
+{
+    /// <summary>Alert engine configuration shared with the alerts page.</summary>
+    public AlertEngine.Options AlertOptions { get; } = new();
+
+    public static App Instance => (App)Current;
+
+    /// <summary>Version shown in the UI, e.g. <c>0.1.0-beta</c>.</summary>
+    public static string Version { get; } = ReadVersion();
+
+    public static bool IsBeta => Version.Contains("-beta", StringComparison.OrdinalIgnoreCase);
+
+    public SettingsStore Settings { get; private set; } = null!;
+    public Database Db { get; private set; } = null!;
+    public TrafficStore Store { get; private set; } = null!;
+    public TrafficService Traffic { get; private set; } = null!;
+    public ViewBridge Bridge { get; private set; } = new();
+
+    /// <summary>Risk library backing PCDN alerts and the risk page.</summary>
+    public RiskLibrary RiskLibrary { get; private set; } = null!;
+
+    /// <summary>Threshold and PCDN alerting, evaluated on every sample.</summary>
+    public AlertEngine Alerts { get; private set; } = null!;
+
+    /// <summary>NetCapture session metadata collector (no payloads).</summary>
+    public Services.NetCapture.CaptureEngine Capture { get; private set; } = null!;
+
+    /// <summary>NetCapture HTTPS inspection proxy, only created when the user enables it.</summary>
+    public Services.NetCapture.InspectionProxy? Proxy { get; private set; }
+
+    public Services.NetCapture.CertificateAuthority CertificateAuthority { get; private set; } = null!;
+
+    private readonly List<Services.NetNoder.NodeResult> _nodeResults = new();
+
+    /// <summary>Module currently displayed by the shell (moniter / noder / capture).</summary>
+    public string CurrentModule { get; private set; } = "moniter";
+
+    public bool IsShuttingDown { get; private set; }
+
+    /// <summary>Unread alert counter shown on the floating window badge.</summary>
+    public int UnreadAlerts { get; private set; }
+
+    /// <summary>Number of alerts currently flagged as high risk (PCDN / suspicious upload).</summary>
+    public int RiskyAlerts { get; private set; }
+
+    public void UpdateAlertCounters(int unread, int risky)
+    {
+        UnreadAlerts = unread;
+        RiskyAlerts = risky;
+        _floating?.UpdateAlerts(unread, risky);
+    }
+
+    /// <summary>Builds the alert configuration from persisted settings.</summary>
+    private void LoadAlertOptions()
+    {
+        AlertOptions.Enabled = Settings.AlertEnabled;
+        AlertOptions.Target = Settings.AlertTarget;
+        AlertOptions.DownloadLimitKbps = Settings.AlertDownloadKbps;
+        AlertOptions.UploadLimitKbps = Settings.AlertUploadKbps;
+        AlertOptions.WindowMinutes = Settings.AlertWindowMinutes;
+        AlertOptions.SustainSeconds = Settings.AlertSustainSeconds;
+        AlertOptions.CooldownMinutes = Settings.AlertCooldownMinutes;
+        AlertOptions.Notify = Settings.AlertNotify;
+        AlertOptions.SoundEnabled = Settings.AlertSound;
+        AlertOptions.PcdnEnabled = Settings.PcdnEnabled;
+        AlertOptions.PcdnUploadKbps = Settings.PcdnUploadKbps;
+        AlertOptions.PcdnWindowMinutes = Settings.PcdnWindowMinutes;
+        AlertOptions.PcdnRatio = Settings.PcdnRatio;
+        AlertOptions.NightRuleEnabled = Settings.PcdnNightRule;
+        AlertOptions.Ignored = new HashSet<string>(Settings.AlertIgnored, StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Tray balloon + unread badge when an alert fires.</summary>
+    private void OnAlertRaised(object? sender, AlertRecord record)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            UpdateAlertCounters(Alerts.UnreadCount, Alerts.RiskCount);
+            if (AlertOptions.Notify && record.Severity != AlertSeverity.Info && _tray != null)
+            {
+                try
+                {
+                    _tray.BalloonTipTitle = record.Title;
+                    _tray.BalloonTipText = record.Detail;
+                    _tray.BalloonTipIcon = System.Windows.Forms.ToolTipIcon.Warning;
+                    _tray.ShowBalloonTip(5000);
+                }
+                catch { }
+            }
+            if (AlertOptions.SoundEnabled && record.Severity != AlertSeverity.Info)
+            {
+                try { System.Media.SystemSounds.Exclamation.Play(); } catch { }
+            }
+        });
+    }
+
+    /// <summary>Enables or disables the local HTTPS inspection proxy.</summary>
+    public bool ToggleProxy(bool enable, int port, out string message)
+    {
+        message = string.Empty;
+        if (enable)
+        {
+            Proxy ??= new Services.NetCapture.InspectionProxy(CertificateAuthority);
+            if (Proxy.Running) { message = "代理已在运行：" + Proxy.Port; return true; }
+            if (!Proxy.Start(port, out string error))
+            {
+                message = "启动本地代理失败：" + error;
+                return false;
+            }
+            message = $"本地代理已启动：127.0.0.1:{Proxy.Port}";
+            return true;
+        }
+
+        Proxy?.Dispose();
+        Proxy = null;
+        message = "本地代理已停止";
+        return true;
+    }
+
+    public IReadOnlyList<Services.NetNoder.NodeResult> NodeResults => _nodeResults;
+
+    public void RecordNodeResults(IReadOnlyList<Services.NetNoder.NodeResult> results)
+    {
+        _nodeResults.InsertRange(0, results);
+        if (_nodeResults.Count > 300) _nodeResults.RemoveRange(300, _nodeResults.Count - 300);
+    }
+
+    public void ContributeNodeResults(IReadOnlyList<Services.NetNoder.NodeResult> results)
+    {
+        var dialog = new Views.AnonReportDialog(Services.PayloadKind.NodeObservation, results);
+        dialog.Owner = MainWindow;
+        dialog.ShowDialog();
+    }
+
+    private System.Windows.Forms.NotifyIcon? _tray;
+    private FloatingWindow? _floating;
+    private AboutWindow? _about;
+
+    public event EventHandler<string>? ModuleChanged;
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+        Log($"===== session start pid={Environment.ProcessId} args=[{string.Join(" ", e.Args)}] admin={Modules.NetMoniter.Native.Elevation.IsAdministrator()} ----");
+        DispatcherUnhandledException += OnUnhandledException;
+        AppDomain.CurrentDomain.UnhandledException += (_, args) => Log("fatal: " + (args.ExceptionObject as Exception));
+
+        Settings = new SettingsStore();
+        Log("settings loaded: " + Settings.Root);
+
+        ThemeManager.Apply(ParseTheme(Settings.Theme));
+        Anim.Enabled = Settings.EnableAnimations;
+
+        // ---- licence gate: the rest of the app must not start before the user accepts ----
+        if (Settings.EulaAcceptedVersion != Eula.Version)
+        {
+            if (!ShowLicenceGate())
+            {
+                Shutdown(0);
+                return;
+            }
+            Settings.EulaAcceptedVersion = Eula.Version;
+            Settings.EulaAcceptedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
+            Log("eula accepted v" + Eula.Version);
+        }
+
+        // A locked or half-written database must never stop the app: fall back to a fresh file.
+        Database? db = TryOpenDatabase(Settings.DatabasePath);
+        if (db == null)
+        {
+            db = TryOpenDatabase(Path.Combine(Settings.Root, "netpulse-" + DateTime.Now.ToString("yyyyMMddHHmmss") + ".db"));
+        }
+        if (db == null)
+        {
+            db = TryOpenDatabase(Path.Combine(Path.GetTempPath(), "netpulse.db"));
+        }
+        Db = db ?? throw new InvalidOperationException("无法打开本地数据库，NetToolkits 需要写入 " + Settings.Root);
+        Store = new TrafficStore(Db);
+        Log("database ready: " + Settings.DatabasePath);
+
+        Traffic = new TrafficService();
+        Traffic.AttachStore(Store);
+
+        RiskLibrary = new RiskLibrary(Settings.Root);
+        Alerts = new AlertEngine(RiskLibrary);
+        Alerts.AlertRaised += OnAlertRaised;
+        Traffic.Sample += (_, snapshot) => Alerts.Update(snapshot, AlertOptions);
+        LoadAlertOptions();
+
+        Capture = new Services.NetCapture.CaptureEngine();
+        CertificateAuthority = new Services.NetCapture.CertificateAuthority(Settings.Root);
+
+        try
+        {
+            Store.PurgeOlderThan(DateTime.Now.AddDays(-Settings.RetentionDays));
+        }
+        catch (Exception ex)
+        {
+            Log("purge failed: " + ex.Message);
+        }
+
+        bool forceElevated = e.Args.Any(a => a.Equals("--elevated", StringComparison.OrdinalIgnoreCase));
+        bool wantEnhanced = forceElevated || Settings.StartElevated;
+        if (wantEnhanced && Modules.NetMoniter.Native.Elevation.IsAdministrator())
+        {
+            Traffic.StartEnhanced();
+        }
+        else
+        {
+            Traffic.StartStandard();
+        }
+        Traffic.Start();
+
+        var window = new MainWindow();
+        MainWindow = window;
+        Bridge.MainWindow = window;
+        window.Show();
+        InitTray();
+        Log("window shown; traffic mode=" + Traffic.Mode + " state=" + Traffic.EtwState);
+
+        if (Settings.FloatingWindow)
+        {
+            ToggleFloatingWindow(forceShow: true);
+        }
+
+        if (Settings.StartMinimized && e.Args.Any(a => a == "--minimized"))
+        {
+            window.WindowState = WindowState.Minimized;
+            window.Hide();
+        }
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        IsShuttingDown = true;
+        _tray?.Dispose();
+        _tray = null;
+        try { Traffic?.Dispose(); } catch { }
+        try { Db?.Dispose(); } catch { }
+        base.OnExit(e);
+    }
+
+    private static Services.ThemeMode ParseTheme(string value) => value switch
+    {
+        "Light" => Services.ThemeMode.Light,
+        "System" => Services.ThemeMode.System,
+        _ => Services.ThemeMode.Dark,
+    };
+
+    private static string ReadVersion()
+    {
+        var assembly = typeof(App).Assembly;
+        var info = assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+            .OfType<System.Reflection.AssemblyInformationalVersionAttribute>()
+            .FirstOrDefault()?.InformationalVersion;
+        if (!string.IsNullOrWhiteSpace(info))
+        {
+            // Strip the source-revision suffix ("+abcdef") if present.
+            int plus = info.IndexOf('+');
+            return plus > 0 ? info[..plus] : info;
+        }
+        return (assembly.GetName().Version?.ToString(3) ?? "0.1.0") + "-beta";
+    }
+
+    private bool ShowLicenceGate()
+    {
+        var gate = new Views.EulaWindow { Owner = null };
+        var result = gate.ShowDialog();
+        return result == true && gate.Accepted;
+    }
+
+    /// <summary>Reopens the licence text from the settings page.</summary>
+    public void ShowLicence()
+    {
+        var gate = new Views.EulaWindow { Owner = MainWindow };
+        gate.ShowDialog();
+    }
+
+    public void ShowAbout()
+    {
+        if (_about != null && _about.IsVisible)
+        {
+            _about.Activate();
+            return;
+        }
+        _about = new AboutWindow { Owner = MainWindow };
+        _about.Closed += (_, _) => _about = null;
+        _about.Show();
+    }
+
+    public void ShowModule(string module)
+    {
+        CurrentModule = module;
+        ModuleChanged?.Invoke(this, module);
+    }
+
+    /// <summary>Toggles the always-on-top mini readout.</summary>
+    public void ToggleFloatingWindow(bool forceShow = false)
+    {
+        if (_floating == null)
+        {
+            _floating = new FloatingWindow();
+            _floating.Closed += (_, _) => _floating = null;
+        }
+
+        bool show = forceShow || !_floating.IsVisible;
+        if (show)
+        {
+            _floating.Show();
+            _floating.Activate();
+            Settings.FloatingWindow = true;
+        }
+        else
+        {
+            _floating.Hide();
+            Settings.FloatingWindow = false;
+        }
+    }
+
+    public FloatingWindow? Floating => _floating;
+
+    /// <summary>Today's aggregate from the store (sum of every process row).</summary>
+    public long TodayTotal()
+    {
+        try
+        {
+            var summary = Store.QuerySummary(DateTime.Today, DateTime.Now);
+            return summary.Total;
+        }
+        catch
+        {
+            return 0;
+        }
+    }
+
+    /// <summary>Tray icon keeps the app alive while the window is hidden.</summary>
+    private void InitTray()
+    {
+        try
+        {
+            _tray = new System.Windows.Forms.NotifyIcon
+            {
+                Text = "NetToolkits",
+                Icon = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!) ?? System.Drawing.SystemIcons.Application,
+                Visible = true,
+            };
+            var menu = new System.Windows.Forms.ContextMenuStrip();
+            menu.Items.Add("显示主窗口", null, (_, _) => Bridge.ShowMainWindow());
+            menu.Items.Add("显示 / 隐藏悬浮窗", null, (_, _) => ToggleFloatingWindow());
+            menu.Items.Add("暂停 / 继续采集", null, (_, _) => Traffic.TogglePause());
+            menu.Items.Add("关于 NetToolkits", null, (_, _) => ShowAbout());
+            menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
+            menu.Items.Add("退出 NetToolkits", null, (_, _) => Bridge.CloseForReal());
+            _tray.ContextMenuStrip = menu;
+            _tray.DoubleClick += (_, _) => Bridge.ShowMainWindow();
+        }
+        catch (Exception ex)
+        {
+            Log("tray init failed: " + ex.Message);
+            _tray = null;
+        }
+    }
+
+    /// <summary>Updates the tray tooltip with the current throughput.</summary>
+    public void UpdateTrayText(string text)
+    {
+        if (_tray == null) return;
+        try
+        {
+            _tray.Text = text.Length > 63 ? text[..63] : text;
+        }
+        catch { }
+    }
+
+    private void OnUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
+    {
+        Log("unhandled: " + e.Exception);
+        MessageBox.Show("发生未处理的错误：\n" + e.Exception.Message, "NetToolkits", MessageBoxButton.OK, MessageBoxImage.Error);
+        e.Handled = true;
+    }
+
+    private static Database? TryOpenDatabase(string path)
+    {
+        try
+        {
+            var db = new Database(path);
+            Log("opened database " + path);
+            return db;
+        }
+        catch (Exception ex)
+        {
+            Log("open failed for " + path + ": " + ex.Message);
+            return null;
+        }
+    }
+
+    internal static void Log(string message)
+    {
+        Console.Error.WriteLine("[NetToolkits] " + message);
+        try
+        {
+            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NetToolkits");
+            Directory.CreateDirectory(dir);
+            File.AppendAllText(Path.Combine(dir, "netpulse.log"), $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {message}{Environment.NewLine}");
+        }
+        catch { }
+    }
+}

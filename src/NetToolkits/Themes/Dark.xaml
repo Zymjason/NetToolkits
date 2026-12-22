@@ -1,0 +1,48 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- ============================================================
+         Dark theme palette. Every colour is a SolidColorBrush so the
+         theme can be swapped at runtime (see Services/ThemeManager).
+         ============================================================ -->
+
+    <SolidColorBrush x:Key="BgBrush" Color="#0B1120"/>
+    <SolidColorBrush x:Key="SidebarBrush" Color="#0A1020"/>
+    <SolidColorBrush x:Key="PanelBrush" Color="#111A2E"/>
+    <SolidColorBrush x:Key="PanelAltBrush" Color="#152138"/>
+    <SolidColorBrush x:Key="LineBrush" Color="#1F2C49"/>
+    <SolidColorBrush x:Key="TextBrush" Color="#E6EDF7"/>
+    <SolidColorBrush x:Key="MutedBrush" Color="#8494AD"/>
+    <SolidColorBrush x:Key="RxBrush" Color="#22D3EE"/>
+    <SolidColorBrush x:Key="TxBrush" Color="#3DDC97"/>
+    <SolidColorBrush x:Key="AccentBrush" Color="#FFB02E"/>
+    <SolidColorBrush x:Key="DangerBrush" Color="#F26D6D"/>
+    <SolidColorBrush x:Key="HoverBrush" Color="#1B2947"/>
+    <SolidColorBrush x:Key="SelectedBrush" Color="#173263"/>
+    <SolidColorBrush x:Key="SelectedTextBrush" Color="#EAF2FF"/>
+
+    <SolidColorBrush x:Key="InputBrush" Color="#0F1830"/>
+    <SolidColorBrush x:Key="InputBorderBrush" Color="#2A3A5C"/>
+    <SolidColorBrush x:Key="InputTextBrush" Color="#E6EDF7"/>
+    <SolidColorBrush x:Key="PopupBrush" Color="#141F38"/>
+    <SolidColorBrush x:Key="PopupTextBrush" Color="#E6EDF7"/>
+    <SolidColorBrush x:Key="ControlTrackBrush" Color="#243354"/>
+    <SolidColorBrush x:Key="ControlThumbBrush" Color="#22D3EE"/>
+    <SolidColorBrush x:Key="GridHeaderBrush" Color="#16223B"/>
+    <SolidColorBrush x:Key="RowAltBrush" Color="#0E1729"/>
+    <SolidColorBrush x:Key="OverlayBrush" Color="#CC081020"/>
+    <SolidColorBrush x:Key="ChartGridBrush" Color="#24FFFFFF"/>
+
+    <SolidColorBrush x:Key="PrimaryBrush" Color="#1663D6"/>
+    <SolidColorBrush x:Key="PrimaryHoverBrush" Color="#1F74F0"/>
+    <SolidColorBrush x:Key="PrimaryBorderBrush" Color="#2B7BE8"/>
+    <SolidColorBrush x:Key="PillOkBrush" Color="#0E3A2B"/>
+    <SolidColorBrush x:Key="PillWarnBrush" Color="#3A2B10"/>
+    <SolidColorBrush x:Key="PillInfoBrush" Color="#173263"/>
+    <SolidColorBrush x:Key="PillDangerBrush" Color="#3D1620"/>
+
+    <Color x:Key="TitleBarColor">#0B1120</Color>
+    <Color x:Key="TitleTextColor">#E6EDF7</Color>
+    <Color x:Key="BorderColor">#1F2C49</Color>
+    <sys:Boolean xmlns:sys="clr-namespace:System;assembly=System.Runtime" x:Key="IsDarkTheme">True</sys:Boolean>
+</ResourceDictionary>

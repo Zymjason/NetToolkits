@@ -1,0 +1,44 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0-windows</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Platforms>x64</Platforms>
+    <PlatformTarget>x64</PlatformTarget>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <AssemblyName>NetToolkitsUI</AssemblyName>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <StartupObject>NetToolkitsPreview.Startup</StartupObject>
+    <NoWarn>$(NoWarn);CA1416;CS8618;CS0436;CS0649</NoWarn>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <BaseIntermediateOutputPath>obj\</BaseIntermediateOutputPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+
+
+
+    <Compile Include="$(MSBuildThisFileDirectory)NetToolkitsPreview.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)..\..\src\NetToolkits\Controls\*.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)..\..\src\NetToolkits\Data\*.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)..\..\src\NetToolkits\Native\*.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)..\..\src\NetToolkits\Services\*.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)..\..\src\NetToolkits\Reports\*.cs" />
+
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.0" />
+  </ItemGroup>
+</Project>
+
+
+
+
+
+
+

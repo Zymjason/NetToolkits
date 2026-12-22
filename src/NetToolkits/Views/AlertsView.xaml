@@ -1,0 +1,138 @@
+<UserControl x:Class="NetToolkits.Views.AlertsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- Configuration -->
+        <Border Grid.Row="0" Style="{StaticResource Card}" Padding="18,14">
+            <StackPanel>
+                <Grid>
+                    <TextBlock Text="阈值告警" FontSize="15" FontWeight="SemiBold"/>
+                    <CheckBox x:Name="EnableBox" Content="启用告警" HorizontalAlignment="Right" VerticalAlignment="Center"
+                              Checked="OnConfigChanged" Unchecked="OnConfigChanged"/>
+                </Grid>
+                <TextBlock Text="对全部进程或指定进程设置下载 / 上传速率上限，按统计周期平均后超限即告警。"
+                           Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,6,0,12"/>
+
+                <WrapPanel>
+                    <StackPanel Margin="0,0,18,10">
+                        <TextBlock Text="监控对象" Style="{StaticResource Muted}" Margin="0,0,0,4"/>
+                        <ComboBox x:Name="TargetCombo" Width="170" IsEditable="True" SelectionChanged="OnConfigChanged"
+                                  ToolTip="选择「全部进程」或直接输入进程名，例如 chrome">
+                            <ComboBoxItem Content="全部进程" Tag="*"/>
+                        </ComboBox>
+                    </StackPanel>
+                    <StackPanel Margin="0,0,18,10">
+                        <TextBlock Text="下载阈值 (KB/s)" Style="{StaticResource Muted}" Margin="0,0,0,4"/>
+                        <TextBox x:Name="DownloadBox" Width="110" TextChanged="OnConfigChanged"/>
+                    </StackPanel>
+                    <StackPanel Margin="0,0,18,10">
+                        <TextBlock Text="上传阈值 (KB/s)" Style="{StaticResource Muted}" Margin="0,0,0,4"/>
+                        <TextBox x:Name="UploadBox" Width="110" TextChanged="OnConfigChanged"/>
+                    </StackPanel>
+                    <StackPanel Margin="0,0,18,10">
+                        <TextBlock Text="统计周期" Style="{StaticResource Muted}" Margin="0,0,0,4"/>
+                        <ComboBox x:Name="WindowCombo" Width="110" SelectionChanged="OnConfigChanged">
+                            <ComboBoxItem Content="5 分钟" Tag="5"/>
+                            <ComboBoxItem Content="10 分钟" Tag="10"/>
+                            <ComboBoxItem Content="30 分钟" Tag="30"/>
+                            <ComboBoxItem Content="60 分钟" Tag="60"/>
+                        </ComboBox>
+                    </StackPanel>
+                    <StackPanel Margin="0,0,18,10">
+                        <TextBlock Text="持续触发 (秒)" Style="{StaticResource Muted}" Margin="0,0,0,4"/>
+                        <TextBox x:Name="SustainBox" Width="90" TextChanged="OnConfigChanged"/>
+                    </StackPanel>
+                    <StackPanel Margin="0,0,18,10">
+                        <TextBlock Text="冷却 (分钟)" Style="{StaticResource Muted}" Margin="0,0,0,4"/>
+                        <TextBox x:Name="CooldownBox" Width="90" TextChanged="OnConfigChanged"/>
+                    </StackPanel>
+                </WrapPanel>
+
+                <CheckBox x:Name="NotifyBox" Content="触发时弹出系统托盘通知" Margin="0,4,0,0" Checked="OnConfigChanged" Unchecked="OnConfigChanged"/>
+                <CheckBox x:Name="SoundBox" Content="触发时播放提示音" Margin="0,6,0,0" Checked="OnConfigChanged" Unchecked="OnConfigChanged"/>
+
+                <Border Height="1" Background="{DynamicResource LineBrush}" Margin="0,14,0,12"/>
+
+                <Grid>
+                    <TextBlock Text="PCDN 与异常上行" FontSize="15" FontWeight="SemiBold"/>
+                    <CheckBox x:Name="PcdnBox" Content="启用 PCDN 判定" HorizontalAlignment="Right" VerticalAlignment="Center"
+                              Checked="OnConfigChanged" Unchecked="OnConfigChanged"/>
+                </Grid>
+                <TextBlock Text="结合内置风险库与行为规则（上传远大于下载、夜间持续上行）识别带宽共享与异常外传。疑似结果默认只提示，不弹通知。"
+                           Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,6,0,10"/>
+                <WrapPanel>
+                    <StackPanel Margin="0,0,18,6">
+                        <TextBlock Text="持续上传 (KB/s)" Style="{StaticResource Muted}" Margin="0,0,0,4"/>
+                        <TextBox x:Name="PcdnUploadBox" Width="110" TextChanged="OnConfigChanged"/>
+                    </StackPanel>
+                    <StackPanel Margin="0,0,18,6">
+                        <TextBlock Text="统计周期 (分钟)" Style="{StaticResource Muted}" Margin="0,0,0,4"/>
+                        <TextBox x:Name="PcdnWindowBox" Width="110" TextChanged="OnConfigChanged"/>
+                    </StackPanel>
+                    <StackPanel Margin="0,0,18,6">
+                        <TextBlock Text="上下行比值" Style="{StaticResource Muted}" Margin="0,0,0,4"/>
+                        <TextBox x:Name="PcdnRatioBox" Width="90" TextChanged="OnConfigChanged"/>
+                    </StackPanel>
+                    <CheckBox x:Name="NightBox" Content="启用夜间规则 (00:00-06:00)" VerticalAlignment="Bottom" Margin="0,0,0,8"
+                              Checked="OnConfigChanged" Unchecked="OnConfigChanged"/>
+                </WrapPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- Alert list -->
+        <Border Grid.Row="1" Style="{StaticResource Panel}" Margin="0,14,0,0">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <Grid Grid.Row="0" Margin="16,12,16,8">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="告警记录" FontSize="14" FontWeight="SemiBold"/>
+                        <Border x:Name="CountPill" Style="{StaticResource Pill}" Margin="10,0,0,0" Padding="8,2" Background="{DynamicResource PillDangerBrush}">
+                            <TextBlock x:Name="CountText" Text="0 条" FontSize="10.5" Foreground="{DynamicResource DangerBrush}"/>
+                        </Border>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button Content="全部标为已读" Style="{StaticResource FlatButton}" Padding="10,5" Margin="0,0,8,0" Click="OnMarkRead"/>
+                        <Button Content="清空记录" Style="{StaticResource FlatButton}" Padding="10,5" Click="OnClear"/>
+                    </StackPanel>
+                </Grid>
+
+                <DataGrid x:Name="AlertGrid" Grid.Row="1" Margin="6,0,6,6" RowHeight="38">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="时间" Binding="{Binding TimeText}" Width="110"/>
+                        <DataGridTemplateColumn Header="级别" Width="82">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <Border Style="{StaticResource Pill}" Padding="7,1" HorizontalAlignment="Left"
+                                            Background="{Binding SeverityBackground}">
+                                        <TextBlock Text="{Binding SeverityText}" FontSize="10.5" Foreground="{Binding SeverityForeground}"/>
+                                    </Border>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTextColumn Header="类型" Binding="{Binding KindText}" Width="96"/>
+                        <DataGridTextColumn Header="进程" Binding="{Binding ProcessName}" Width="170"/>
+                        <DataGridTextColumn Header="说明" Binding="{Binding Title}" Width="*"/>
+                        <DataGridTextColumn Header="详情" Binding="{Binding Detail}" Width="320"/>
+                        <DataGridTemplateColumn Header="操作" Width="120">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <Button Content="忽略此进程" Style="{StaticResource FlatButton}" Padding="8,3" FontSize="11"
+                                            Click="OnIgnoreProcess" Tag="{Binding}"/>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

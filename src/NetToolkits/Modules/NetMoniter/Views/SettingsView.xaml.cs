@@ -1,0 +1,175 @@
+using System;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using NetToolkits.Modules.NetMoniter.Native;
+using NetToolkits.Modules.NetMoniter.Services;
+using UserControl = System.Windows.Controls.UserControl;
+using ComboBoxItem = System.Windows.Controls.ComboBoxItem;
+using SelectionChangedEventArgs = System.Windows.Controls.SelectionChangedEventArgs;
+
+using MessageBox = System.Windows.MessageBox;
+using MessageBoxButton = System.Windows.MessageBoxButton;
+using MessageBoxImage = System.Windows.MessageBoxImage;
+using MessageBoxResult = System.Windows.MessageBoxResult;
+using SaveFileDialog = Microsoft.Win32.SaveFileDialog;
+using OpenFileDialog = Microsoft.Win32.OpenFileDialog;
+using SaveFileDialogWin = Microsoft.Win32.SaveFileDialog;
+namespace NetToolkits.Modules.NetMoniter.Views;
+
+public partial class SettingsView : UserControl
+{
+    private SettingsStore? _settings;
+    private bool _syncing;
+
+    public SettingsView() => InitializeComponent();
+
+    public event Action<CollectionMode>? OnRestartRequested;
+
+    public SettingsStore? Settings
+    {
+        get => _settings;
+        set
+        {
+            _settings = value;
+            if (value == null) return;
+            _syncing = true;
+            StartElevatedBox.IsChecked = value.StartElevated;
+            TrayBox.IsChecked = value.MinimizeToTray;
+            AutoStartBox.IsChecked = value.AutoStart;
+            AnimationsBox.IsChecked = value.EnableAnimations;
+            var mode = NetToolkits.Services.ThemeManager.Mode;
+            ThemeDark.IsChecked = mode == NetToolkits.Services.ThemeMode.Dark;
+            ThemeLight.IsChecked = mode == NetToolkits.Services.ThemeMode.Light;
+            ThemeSystem.IsChecked = mode == NetToolkits.Services.ThemeMode.System;
+            foreach (ComboBoxItem item in RetentionCombo.Items)
+            {
+                if (item.Tag?.ToString() == value.RetentionDays.ToString())
+                {
+                    RetentionCombo.SelectedItem = item;
+                    break;
+                }
+            }
+            DataPathText.Text = "数据目录：" + value.Root + "\n数据库文件：" + value.DatabasePath + "\n当前权限：" + (Elevation.IsAdministrator() ? "管理员" : "普通用户");
+            _syncing = false;
+            SyncModeRadios();
+        }
+    }
+
+    private void SyncModeRadios()
+    {
+        _syncing = true;
+        bool admin = Elevation.IsAdministrator();
+        bool enhanced = App.Instance.Traffic.Mode == CollectionMode.Enhanced;
+        ModeEnhancedMark.Visibility = enhanced ? Visibility.Visible : Visibility.Collapsed;
+        ModeStandardMark.Visibility = enhanced ? Visibility.Collapsed : Visibility.Visible;
+        ModeStatus.Text = enhanced
+            ? "当前状态：增强模式运行中 · " + App.Instance.Traffic.EtwState
+            : (admin
+                ? "当前状态：标准模式（已具备管理员权限，可直接启用 ETW）"
+                : "当前状态：标准模式（未以管理员身份运行，增强模式会提示 UAC）");
+        _syncing = false;
+    }
+
+    private void OnThemeChanged(object sender, RoutedEventArgs e)
+    {
+        if (_syncing || _settings == null) return;
+        var tag = (sender as RadioButton)?.Tag?.ToString() ?? "Dark";
+        var mode = tag switch
+        {
+            "Light" => NetToolkits.Services.ThemeMode.Light,
+            "System" => NetToolkits.Services.ThemeMode.System,
+            _ => NetToolkits.Services.ThemeMode.Dark,
+        };
+        NetToolkits.Services.ThemeManager.Apply(mode);
+        _settings.Theme = tag;
+    }
+
+    private void OnAnimationsChanged(object sender, RoutedEventArgs e)
+    {
+        if (_syncing || _settings == null) return;
+        bool enabled = AnimationsBox.IsChecked == true;
+        NetToolkits.Controls.Anim.Enabled = enabled;
+        _settings.EnableAnimations = enabled;
+    }
+
+    private void OnShowEula(object sender, RoutedEventArgs e) => App.Instance.ShowLicence();
+
+    private void OnShowAbout(object sender, RoutedEventArgs e) => App.Instance.ShowAbout();
+    private void OnSwitchEnhanced(object sender, RoutedEventArgs e) => RequestMode(CollectionMode.Enhanced);
+
+    private void OnSwitchStandard(object sender, RoutedEventArgs e) => RequestMode(CollectionMode.Standard);
+
+    private void RequestMode(CollectionMode mode)
+    {
+        if (mode == CollectionMode.Enhanced && !Elevation.IsAdministrator())
+        {
+            var result = MessageBox.Show(Window.GetWindow(this),
+                "增强模式需要管理员权限（内核网络 ETW）。\n\n是否以管理员身份重新启动 NetToolkits？",
+                "NetToolkits", MessageBoxButton.YesNo, MessageBoxImage.Question);
+            if (result == MessageBoxResult.Yes)
+            {
+                OnRestartRequested?.Invoke(mode);
+            }
+            else
+            {
+                SyncModeRadios();
+            }
+            return;
+        }
+        OnRestartRequested?.Invoke(mode);
+        SyncModeRadios();
+    }
+
+    private void OnStartElevated(object sender, RoutedEventArgs e)
+    {
+        if (_syncing || _settings == null) return;
+        _settings.StartElevated = StartElevatedBox.IsChecked == true;
+    }
+
+    private void OnTrayChanged(object sender, RoutedEventArgs e)
+    {
+        if (_syncing || _settings == null) return;
+        _settings.MinimizeToTray = TrayBox.IsChecked == true;
+    }
+
+    private void OnAutoStart(object sender, RoutedEventArgs e)
+    {
+        if (_syncing || _settings == null) return;
+        _settings.AutoStart = AutoStartBox.IsChecked == true;
+    }
+
+    private void OnRetentionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_syncing || _settings == null) return;
+        if (RetentionCombo.SelectedItem is ComboBoxItem item && int.TryParse(item.Tag?.ToString(), out int days))
+        {
+            _settings.RetentionDays = days;
+        }
+    }
+
+    private void OnPurgeClick(object sender, RoutedEventArgs e)
+    {
+        if (_settings == null) return;
+        int removed = App.Instance.Store.PurgeOlderThan(DateTime.Now.AddDays(-_settings.RetentionDays));
+        MessageBox.Show($"已清理 {removed} 条过期会话记录（保留最近 {_settings.RetentionDays} 天）。", "NetToolkits", MessageBoxButton.OK, MessageBoxImage.Information);
+        App.Instance.Bridge.RefreshTotals();
+    }
+
+    private void OnOpenData(object sender, RoutedEventArgs e)
+    {
+        if (_settings == null) return;
+        StatsView.OpenFile(_settings.Root);
+    }
+
+    private void OnClearData(object sender, RoutedEventArgs e)
+    {
+        var result = MessageBox.Show(Window.GetWindow(this), "确定要清空所有历史流量数据吗？此操作不可撤销。", "NetToolkits",
+            MessageBoxButton.YesNo, MessageBoxImage.Warning);
+        if (result != MessageBoxResult.Yes) return;
+        App.Instance.Store.ClearAll();
+        App.Instance.Traffic.ResetSession();
+        App.Instance.Bridge.RefreshTotals();
+        MessageBox.Show("历史数据已清空。", "NetToolkits", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+}

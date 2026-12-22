@@ -1,0 +1,17 @@
+# Build output
+bin/
+obj/
+artifacts/
+*.user
+.vs/
+
+# Local run data
+*.db
+*.db-shm
+*.db-wal
+*.log
+
+# OS noise
+Thumbs.db
+desktop.ini
+artifacts/
