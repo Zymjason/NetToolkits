@@ -73,6 +73,7 @@ public sealed class CertificateAuthority
 {
     private X509Certificate2? _root;
     private readonly ConcurrentDictionary<string, X509Certificate2> _leafCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, RSA> _leafKeys = new(StringComparer.OrdinalIgnoreCase);
     private readonly string _pfxPath;
     private readonly string _cerPath;
 
@@ -91,7 +92,8 @@ public sealed class CertificateAuthority
 
     public X509Certificate2 EnsureCreated()
     {
-        if (_root != null) return _root;
+        if (_root != null && _root.HasPrivateKey) return _root;
+        _root = null;
         if (File.Exists(_pfxPath))
         {
             try
@@ -121,21 +123,34 @@ public sealed class CertificateAuthority
 
         byte[] pfx = certificate.Export(X509ContentType.Pfx);
         byte[] protectedPfx = ProtectedData.Protect(pfx, null, DataProtectionScope.CurrentUser);
-        File.WriteAllBytes(_pfxPath, protectedPfx);
-        File.WriteAllBytes(_cerPath, certificate.Export(X509ContentType.Cert));
         CryptographicOperations.ZeroMemory(pfx);
+        // Persisting is a convenience: a read-only profile, a security suite holding the file or a
+        // full disk must not break capture. The CA stays usable from memory for this session.
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_pfxPath)!);
+            File.WriteAllBytes(_pfxPath, protectedPfx);
+            File.WriteAllBytes(_cerPath, certificate.Export(X509ContentType.Cert));
+            PersistedToDisk = true;
+        }
+        catch (Exception ex)
+        {
+            PersistedToDisk = false;
+            App.Log("capture CA could not be saved: " + ex.Message);
+        }
         return certificate;
     }
+
+    /// <summary>False when the CA exists only in memory for this session.</summary>
+    public bool PersistedToDisk { get; private set; } = true;
 
     /// <summary>Leaf certificate for one host, signed by the local root.</summary>
     public X509Certificate2 GetLeaf(string host)
     {
-        if (_leafCache.TryGetValue(host, out var cached)) return cached;
+        if (_leafCache.TryGetValue(host, out var cached) && cached.HasPrivateKey) return cached;
         var root = EnsureCreated();
-        // The leaf must hold a *persisted* CNG key: SslStream refuses certificates whose key is
-        // ephemeral ("the platform does not support ephemeral keys").
-        var rsa = new RSACng();
-        rsa.KeySize = 2048;
+
+        var rsa = RSA.Create(2048);
         var request = new CertificateRequest($"CN={host}", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         var san = new SubjectAlternativeNameBuilder();
         if (IPAddress.TryParse(host, out var ip)) san.AddIpAddress(ip);
@@ -149,12 +164,55 @@ public sealed class CertificateAuthority
         var serial = new byte[8];
         RandomNumberGenerator.Fill(serial);
         using var issued = request.Create(root, DateTimeOffset.Now.AddDays(-1), DateTimeOffset.Now.AddMonths(13), serial);
-        var leaf = issued.CopyWithPrivateKey(rsa);
-        // Keep the key alive in a persisted container for the lifetime of the process.
-        leaf = new X509Certificate2(leaf.Export(X509ContentType.Pfx), (string?)null,
-            X509KeyStorageFlags.UserKeySet | X509KeyStorageFlags.PersistKeySet | X509KeyStorageFlags.Exportable);
+        byte[] leafPfx = issued.CopyWithPrivateKey(rsa).Export(X509ContentType.Pfx);
+        X509Certificate2 leaf = LoadLeaf(leafPfx);
+        CryptographicOperations.ZeroMemory(leafPfx);
+        // The RSA key is owned by this authority so it outlives the certificate object.
+        _leafKeys[host] = rsa;
+        App.Log("leaf for " + host + " loaded, key=" + (leaf.HasPrivateKey ? "yes" : "no") + " ephemeral=" + !IsPersisted(leaf));
         _leafCache[host] = leaf;
         return leaf;
+    }
+
+    /// <summary>True when the certificate key lives in a persisted CNG container.</summary>
+    private static bool IsPersisted(X509Certificate2 certificate)
+    {
+        try
+        {
+            return certificate.GetRSAPrivateKey() is RSACng cng && (cng.Key.IsEphemeral == false);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Loads a leaf certificate with a usable private key. An ephemeral key set is tried first;
+    /// profiles that refuse it (sandbox, managed device) fall back to the default container.
+    /// </summary>
+    private static X509Certificate2 LoadLeaf(byte[] pfx)
+    {
+        Exception? last = null;
+        foreach (var flags in new[]
+                 {
+                     X509KeyStorageFlags.Exportable | X509KeyStorageFlags.EphemeralKeySet,
+                     X509KeyStorageFlags.DefaultKeySet,
+                     X509KeyStorageFlags.Exportable,
+                 })
+        {
+            try
+            {
+                var loaded = X509CertificateLoader.LoadPkcs12(pfx, null, flags);
+                if (loaded.HasPrivateKey) return loaded;
+            }
+            catch (Exception ex)
+            {
+                last = ex;
+                App.Log($"leaf load with {flags} failed: {ex.Message}");
+            }
+        }
+        throw new InvalidOperationException("无法为叶子证书创建私钥：" + (last?.Message ?? "未知原因"));
     }
 
     public bool IsInstalledTrusted()
@@ -215,6 +273,31 @@ public sealed class InspectionProxy : IDisposable
     private TcpListener? _listener;
     private CancellationTokenSource? _cts;
     private readonly CertificateAuthority _ca;
+
+    /// <summary>
+    /// Optional upstream proxy ("127.0.0.1:7892"). When the machine already routes through a local
+    /// proxy or accelerator, pointing ours at it lets us sit in front instead of competing for the
+    /// system proxy setting.
+    /// </summary>
+    public string? Upstream { get; set; }
+
+    /// <summary>Last non-fatal problem, surfaced in the UI so silent failures are impossible.</summary>
+    public string? LastProblem { get; private set; }
+
+    private void Note(string problem)
+    {
+        LastProblem = problem;
+        App.Log("proxy: " + problem);
+        try
+        {
+            // Also drop a breadcrumb next to the executable: the log may be read-only in sandboxes.
+            System.IO.File.AppendAllText(System.IO.Path.Combine(AppContext.BaseDirectory, "proxy-trace.log"),
+                DateTime.Now.ToString("HH:mm:ss") + " " + problem + Environment.NewLine);
+        }
+        catch
+        {
+        }
+    }
     private readonly ConcurrentQueue<HttpExchange> _exchanges = new();
 
     public event EventHandler<HttpExchange>? ExchangeCaptured;
@@ -263,6 +346,8 @@ public sealed class InspectionProxy : IDisposable
         }
     }
 
+
+
     private async Task HandleClientAsync(TcpClient client, CancellationToken token)
     {
         using (client)
@@ -279,6 +364,7 @@ public sealed class InspectionProxy : IDisposable
             string version = firstLine[2];
             string headers = await reader.ReadHeadersAsync(token);
             int contentLength = ParseContentLength(headers);
+
 
             if (method.Equals("CONNECT", StringComparison.OrdinalIgnoreCase))
             {
@@ -307,10 +393,20 @@ public sealed class InspectionProxy : IDisposable
                 }
                 catch (Exception ex)
                 {
-                    App.Log("proxy: client TLS failed for " + host + ": " + ex.GetType().Name + " " + ex.Message);
+                    Note("客户端 TLS 握手失败（" + host + "）：" + ex.GetType().Name + " " + ex.Message + (ex.InnerException != null ? " / " + ex.InnerException.Message : "") + (ex.StackTrace ?? ""));
                     return; // Client refused the leaf (pinning or user cancelled).
                 }
-                using var upstreamTls = new SslStream(await ConnectUpstreamAsync(host, port, token), leaveInnerStreamOpen: false);
+                Stream upstreamRaw;
+                try
+                {
+                    upstreamRaw = await ConnectUpstreamAsync(host, port, token);
+                }
+                catch (Exception ex)
+                {
+                    Note($"连接上游失败（{host}:{port}）：{ex.Message}");
+                    return;
+                }
+                using var upstreamTls = new SslStream(upstreamRaw, leaveInnerStreamOpen: false);
                 try
                 {
                     var clientOptions = new SslClientAuthenticationOptions
@@ -323,7 +419,7 @@ public sealed class InspectionProxy : IDisposable
                 }
                 catch (Exception ex)
                 {
-                    App.Log("proxy: upstream TLS failed for " + host + ": " + ex.GetType().Name + " " + ex.Message);
+                    Note("上游 TLS 握手失败（" + host + "）：" + ex.Message);
                     return;
                 }
 
@@ -411,11 +507,52 @@ public sealed class InspectionProxy : IDisposable
         }
     }
 
-    private static async Task<NetworkStream> ConnectUpstreamAsync(string host, int port, CancellationToken token)
+    /// <summary>
+    /// Opens a tunnel to <paramref name="host"/>:<paramref name="port"/>. When an upstream proxy is
+    /// configured the connection goes through it with CONNECT, so NetToolkits can be chained in
+    /// front of an existing system proxy instead of replacing it.
+    /// </summary>
+    private async Task<Stream> ConnectUpstreamAsync(string host, int port, CancellationToken token)
     {
         var client = new TcpClient { NoDelay = true };
-        await client.ConnectAsync(host, port, token);
-        return client.GetStream();
+        string? upstream = Upstream;
+        if (string.IsNullOrWhiteSpace(upstream))
+        {
+            await client.ConnectAsync(host, port, token);
+            return client.GetStream();
+        }
+
+        int colon = upstream.LastIndexOf(':');
+        string upstreamHost = colon > 0 ? upstream[..colon] : upstream;
+        int upstreamPort = colon > 0 && int.TryParse(upstream[(colon + 1)..], out int parsed) ? parsed : 8080;
+        await client.ConnectAsync(upstreamHost, upstreamPort, token);
+        var stream = client.GetStream();
+
+        byte[] request = Encoding.ASCII.GetBytes(
+            $"CONNECT {host}:{port} HTTP/1.1\r\nHost: {host}:{port}\r\nProxy-Connection: keep-alive\r\n\r\n");
+        await stream.WriteAsync(request, token);
+        await stream.FlushAsync(token);
+
+        // Read the CONNECT reply byte-by-byte up to the blank line: a buffered reader would swallow
+        // the first TLS bytes the proxy sends right after "200 Connection Established".
+        var reply = new StringBuilder();
+        var one = new byte[1];
+        while (reply.Length < 8192)
+        {
+            int read = await stream.ReadAsync(one.AsMemory(0, 1), token);
+            if (read <= 0) break;
+            reply.Append((char)one[0]);
+            if (reply.Length >= 4 && reply.ToString(reply.Length - 4, 4) == "\r\n\r\n") break;
+        }
+        string replyText = reply.ToString();
+        string statusLine = replyText.Split('\r')[0];
+        if (!statusLine.Contains(" 200", StringComparison.Ordinal))
+        {
+            client.Dispose();
+            throw new IOException("上游代理拒绝连接：" + (statusLine ?? "无响应"));
+        }
+        Note("上游隧道已建立：" + statusLine);
+        return stream;
     }
 
     private static async Task<(string headerText, int status, string reason, int contentLength, bool closeAfter)>

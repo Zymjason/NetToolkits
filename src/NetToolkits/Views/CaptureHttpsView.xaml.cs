@@ -24,6 +24,12 @@ public partial class CaptureHttpsView : UserControl
         {
             RefreshProxyState();
             RefreshCertificateState();
+            DetectSystemProxy();
+            // Default to a free port: a system service holding 8899 must not silently break capture.
+            if (string.IsNullOrWhiteSpace(PortBox.Text))
+            {
+                PortBox.Text = NetToolkits.Services.NetCapture.PortInspector.SuggestFree(8899).ToString();
+            }
             if (App.Instance.Proxy != null) App.Instance.Proxy.ExchangeCaptured -= OnExchangeCaptured;
             if (App.Instance.Proxy != null) App.Instance.Proxy.ExchangeCaptured += OnExchangeCaptured;
         };
@@ -42,9 +48,35 @@ public partial class CaptureHttpsView : UserControl
         }
         _exchanges.Add(exchange);
         while (_exchanges.Count > 500) _exchanges.RemoveAt(0);
-        FooterLine.Text = $"已解包 {_exchanges.Count} 个请求（仅保存在内存中）";
+        FooterLine.Text = $"已解包 {_exchanges.Count} 个请求（仅保存在内存中）" + (App.Instance.Proxy?.LastProblem is string p && p.Length > 0 ? " · 最近问题：" + p : string.Empty);
+        LastProblemText.Text = App.Instance.Proxy?.LastProblem ?? string.Empty;
     }
 
+    /// <summary>Reads the WinINET proxy setting so the user can see why traffic bypasses us.</summary>
+    private void DetectSystemProxy()
+    {
+        string? system = SystemProxyReader.Current();
+        if (string.IsNullOrEmpty(system))
+        {
+            UpstreamHint.Text = "系统未设置代理，直连即可";
+            return;
+        }
+        UpstreamHint.Text = "系统代理：" + system + "（浏览器流量走这里，不经过本工具）";
+        UpstreamBox.Text = system;
+    }
+
+    private void OnUseSystemProxy(object sender, RoutedEventArgs e)
+    {
+        string? system = SystemProxyReader.Current();
+        if (string.IsNullOrEmpty(system))
+        {
+            UpstreamHint.Text = "系统未设置代理；" + PortBox.Text + " 端口留空上游即直连";
+            UpstreamBox.Text = string.Empty;
+            return;
+        }
+        UpstreamBox.Text = system;
+        UpstreamHint.Text = "已填入系统代理，启动后请求将经它转发";
+    }
     private void RefreshProxyState()
     {
         bool running = App.Instance.Proxy != null;
@@ -73,9 +105,22 @@ public partial class CaptureHttpsView : UserControl
     {
         bool enable = App.Instance.Proxy == null;
         int port = int.TryParse(PortBox.Text, out int parsed) && parsed > 1024 && parsed < 65535 ? parsed : 8899;
+        string upstream = UpstreamBox.Text?.Trim() ?? string.Empty;
         bool ok = App.Instance.ToggleProxy(enable, port, out string message);
+        if (App.Instance.Proxy != null) App.Instance.Proxy.Upstream = upstream.Length == 0 ? null : upstream;
         RefreshProxyState();
         if (!string.IsNullOrEmpty(message)) ProxyStatus.Text = message;
+        if (enable && !ok)
+        {
+            // Show the failure prominently and offer a free port instead of pretending to run.
+            ProxyButton.Content = "启动本地代理";
+            int free = NetToolkits.Services.NetCapture.PortInspector.SuggestFree(port + 1);
+            ProxyStatus.Foreground = (System.Windows.Media.Brush)FindResource("DangerBrush");
+            ProxyStatus.Text = message + (free != port + 1 ? $"（例如 {free}）" : string.Empty);
+            PortBox.Text = free.ToString();
+            return;
+        }
+        ProxyStatus.ClearValue(System.Windows.Controls.TextBlock.ForegroundProperty);
         if (ok && App.Instance.Proxy != null)
         {
             App.Instance.Proxy.ExchangeCaptured -= OnExchangeCaptured;

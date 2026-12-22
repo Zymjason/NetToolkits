@@ -15,7 +15,7 @@
   <PropertyGroup>
     <NetToolkitsMajor>0</NetToolkitsMajor>
     <NetToolkitsMinor>1</NetToolkitsMinor>
-    <NetToolkitsPatch>3</NetToolkitsPatch>
+    <NetToolkitsPatch>4</NetToolkitsPatch>
     <NetToolkitsIsBeta Condition="'$(NetToolkitsMajor)' == '0'">true</NetToolkitsIsBeta>
 
     <NetToolkitsVersion>$(NetToolkitsMajor).$(NetToolkitsMinor).$(NetToolkitsPatch)</NetToolkitsVersion>

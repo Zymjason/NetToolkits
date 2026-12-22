@@ -135,11 +135,22 @@ public partial class App : Application
         message = string.Empty;
         if (enable)
         {
+            // A busy port is the most common reason the proxy "starts" but records nothing, so check
+            // it up front and name the owning process instead of failing silently.
+            string? owner = Services.NetCapture.PortInspector.DescribeOwner(port);
+            if (owner != null)
+            {
+                message = $"端口 {port} 已被占用（{owner}）。换一个端口，或关闭占用该端口的程序后再试。";
+                Proxy?.Dispose();
+                Proxy = null;
+                return false;
+            }
             Proxy ??= new Services.NetCapture.InspectionProxy(CertificateAuthority);
             if (Proxy.Running) { message = "代理已在运行：" + Proxy.Port; return true; }
             if (!Proxy.Start(port, out string error))
             {
-                message = "启动本地代理失败：" + error;
+                message = $"启动本地代理失败（端口 {port}）：{error}";
+                Proxy = null;
                 return false;
             }
             message = $"本地代理已启动：127.0.0.1:{Proxy.Port}";
