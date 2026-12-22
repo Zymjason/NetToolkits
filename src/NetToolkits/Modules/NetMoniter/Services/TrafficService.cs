@@ -94,12 +94,16 @@ public sealed class TrafficService : IDisposable
         {
             LastError = _etw.LastError;
             EtwState = "启动失败：" + (_etw.LastError ?? "未知错误");
+            App.Log("ETW start failed: " + LastError);
             StatusChanged?.Invoke(this, EtwState);
             return false;
         }
         Mode = CollectionMode.Enhanced;
         _heuristic = null;
         EtwState = "内核网络跟踪运行中";
+        App.Log("ETW started: providers=" + _etw.ProviderCount + " logger=" + EtwNetworkCollector.LoggerId);
+        _etwStartedAt = DateTime.Now;
+        _etwSelfCheckLogged = false;
         LastError = null;
         StatusChanged?.Invoke(this, EtwState);
         return true;
@@ -214,9 +218,28 @@ public sealed class TrafficService : IDisposable
         }
     }
 
+    private DateTime _etwStartedAt = DateTime.MinValue;
+    private bool _etwSelfCheckLogged;
+
     private SampleSnapshot SampleEnhanced(DateTime now)
     {
+        // Self-check: after a minute without a single kernel event the session is not delivering,
+        // so report it in the status line instead of silently showing zeros.
+        if (!_etwSelfCheckLogged && (now - _etwStartedAt).TotalSeconds > 60)
+        {
+            _etwSelfCheckLogged = true;
+            App.Log("ETW self-check: events=" + _etw!.EventsSeen + " buffers=" + _etw.BuffersWithEvents + " providers=" + _etw.ProviderCount);
+            if (_etw.EventsSeen == 0)
+            {
+                EtwState = "增强模式已连接，但内核未回传事件（已回退为估算值）";
+                StatusChanged?.Invoke(this, EtwState);
+            }
+        }
+
         var (rx, tx, connRx, connTx) = _etw!.TakeDetailed();
+        // ETW reports pids that may already have exited between the write and the read.
+        foreach (var stale in rx.Keys.Where(k => !ProcessExists(k)).ToList()) rx.Remove(stale);
+        foreach (var stale in tx.Keys.Where(k => !ProcessExists(k)).ToList()) tx.Remove(stale);
         tx = AttributeProxyTraffic(ref rx, tx, connRx, connTx);
         var pids = new HashSet<int>(rx.Keys);
         pids.UnionWith(tx.Keys);
@@ -380,6 +403,10 @@ public sealed class TrafficService : IDisposable
 
         foreach (var (pid, (rx, tx)) in delta)
         {
+            // The heuristic spreads system counters over socket owners; entries for processes that
+            // have already exited must be dropped (they show up as "PID xxxx" that task manager
+            // cannot find, which looks like a bug).
+            if (!ProcessExists(pid)) continue;
             var identity = _catalog.Resolve(pid);
             var totals = _running.GetOrAdd(pid, _ => new RunningTotals());
             if (totals.StartTime != identity.StartTime) totals.Reset(identity.StartTime);
@@ -391,13 +418,22 @@ public sealed class TrafficService : IDisposable
             persisted.Add((pid, name, identity.ExePath, identity.StartTime, rx, tx));
         }
 
-        // Previously seen but currently silent processes: show their session totals with 0 rate.
+        // Previously seen but currently silent processes keep their session totals with a 0 rate,
+        // but only while the process still exists: exited processes used to linger as nameless
+        // "PID xxxx" rows that the task manager cannot show.
         foreach (var (pid, totals) in _running)
         {
             if (delta.ContainsKey(pid)) continue;
             if (views.Count >= 300) break;
+            if (!ProcessExists(pid)) continue;
             var identity = _catalog.Resolve(pid);
             views.Add(new ProcessSampleView(pid, AppIdentityResolver.Instance.Resolve(pid).DisplayName, identity.ExePath, identity.StartTime, 0, 0, totals.Rx, totals.Tx, identity.ExePath.Length > 0));
+        }
+
+        // Forget totals for processes that no longer exist so they stop being reported.
+        foreach (var pid in _running.Keys.ToList())
+        {
+            if (!ProcessExists(pid)) _running.TryRemove(pid, out _);
         }
 
         SessionRx += (long)totalRx;
@@ -427,6 +463,21 @@ public sealed class TrafficService : IDisposable
         while (_sessionRates.Count > 0 && (now - _sessionRates.Peek().time).TotalMinutes > 2)
         {
             _sessionRates.Dequeue();
+        }
+    }
+
+    /// <summary>Cheap existence check used to hide exited processes from the live list.</summary>
+    private static bool ProcessExists(int pid)
+    {
+        if (pid <= 0) return false;
+        try
+        {
+            using var process = Process.GetProcessById(pid);
+            return !process.HasExited;
+        }
+        catch
+        {
+            return false;
         }
     }
 

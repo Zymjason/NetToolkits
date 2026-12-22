@@ -15,7 +15,9 @@ internal sealed unsafe class EtwNetworkCollector : IDisposable
     private const uint EVENT_TRACE_CONTROL_STOP = 1;
     private const uint EVENT_TRACE_CONTROL_QUERY = 0;
 
-    private const uint EVENT_TRACE_REAL_TIME_MODE = 0x00000001;
+    // EVENT_TRACE_REAL_TIME_MODE is 0x00000100; 0x1 is FILE_MODE_SEQUENTIAL and StartTrace rejects the
+    // combination with a system logger (ERROR_BAD_ARGUMENTS).
+    private const uint EVENT_TRACE_REAL_TIME_MODE = 0x00000100;
     private const uint EVENT_TRACE_SYSTEM_LOGGER_MODE = 0x02000000;
     private const uint WNODE_FLAG_TRACED_GUID = 0x00020000;
 
@@ -151,12 +153,11 @@ internal sealed unsafe class EtwNetworkCollector : IDisposable
         public long CurrentTime;
         public uint BuffersRead;
         public uint ProcessTraceMode;
-        public EVENT_RECORD CurrentEvent;
-        public TRACE_LOGFILE_HEADER LogfileHeader;
-        public IntPtr BufferCallback;
-        public uint BufferSize;
-        public uint Filled;
-        public uint EventsLost;
+        // CurrentEvent + LogfileHeader + BufferCallback + BufferSize/Filled/EventsLost occupy
+        // sizeof(EVENT_RECORD) + sizeof(TRACE_LOGFILE_HEADER) + 8 + 12 (+4 padding) bytes.
+        // Keeping them as raw storage avoids depending on the exact layout of those nested structs.
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 200)]
+        public byte[] Reserved;
         public IntPtr EventCallback;
         public byte IsKernelTrace;
         public IntPtr Context;
@@ -180,7 +181,7 @@ internal sealed unsafe class EtwNetworkCollector : IDisposable
     private static extern int ControlTraceW(ulong sessionHandle, string? sessionName, IntPtr properties, uint controlCode);
 
     [DllImport("advapi32.dll", SetLastError = true)]
-    private static extern int EnableTraceEx2(ulong sessionHandle, string? providerId, uint controlCode, byte level, ulong matchAnyKeyword, ulong matchAllKeyword, uint timeout, IntPtr enableParameters);
+    private static extern int EnableTraceEx2(ulong sessionHandle, ref Guid providerId, uint controlCode, byte level, ulong matchAnyKeyword, ulong matchAllKeyword, uint timeout, IntPtr enableParameters);
 
     [DllImport("advapi32.dll", SetLastError = true)]
     private static extern IntPtr OpenTraceW(IntPtr logFile);
@@ -234,6 +235,12 @@ internal sealed unsafe class EtwNetworkCollector : IDisposable
     private IntPtr _properties;
     private IntPtr[]? _traceArray;
     private Thread? _traceThread;
+    private const int LoggerNameOffset = sizeof(long) + sizeof(long) + sizeof(long) + sizeof(int) + sizeof(int);
+    public static uint LoggerId { get; private set; }
+    private BufferCallback _bufferCallbackDelegate = null!;
+    private IntPtr _bufferCallbackPtr;
+    private int _buffersWithEvents;
+    private delegate bool BufferCallback(IntPtr logFile);
     private EventCallbackDelegate? _callbackDelegate;
     private IntPtr _callbackPtr;
     private bool _started;
@@ -249,6 +256,7 @@ internal sealed unsafe class EtwNetworkCollector : IDisposable
 
     public bool IsRunning => _started && !_stopping;
     public long EventsSeen => Interlocked.Read(ref _events);
+    public int BuffersWithEvents => _buffersWithEvents;
     public string? LastError { get; private set; }
     public int ProviderCount { get; private set; }
 
@@ -284,23 +292,27 @@ internal sealed unsafe class EtwNetworkCollector : IDisposable
             int rc = StartTraceW(out _sessionHandle, SessionName, _properties);
             if (rc != 0)
             {
+                App.Log($"ETW StartTrace rc=0x{rc:X8} session={SessionName} size={propsSize} structSize={Marshal.SizeOf<EVENT_TRACE_PROPERTIES>()} wnode={Marshal.SizeOf<WNODE_HEADER>()} logmode=0x{EVENT_TRACE_REAL_TIME_MODE | EVENT_TRACE_SYSTEM_LOGGER_MODE:X}");
                 LastError = DescribeError(rc);
                 return false;
             }
-            _sessionHandle = 0; // follow the system logger
 
             int providers = 0;
             Guid rt = NetRuntime;
-            int rc2 = EnableTraceEx2(_sessionHandle, rt.ToString(), EVENT_CONTROL_CODE_ENABLE_PROVIDER, 4 /*TRACE_LEVEL_INFORMATION*/,
-                KERNEL_LOGGER_NETWORK | KERNEL_LOGGER_TCPIP, 0, 0, IntPtr.Zero);
+            // EnableTraceEx2 needs the handle returned by StartTraceW; zeroing it first made the call
+            // The provider GUID must be passed by reference; passing a string produced 0xA1 as well.
+            int rc2 = EnableTraceEx2(_sessionHandle, ref rt, EVENT_CONTROL_CODE_ENABLE_PROVIDER, 5 /*TRACE_LEVEL_VERBOSE: kernel network events are verbose*/, KERNEL_LOGGER_NETWORK | KERNEL_LOGGER_TCPIP, 0, 0, IntPtr.Zero);
             if (rc2 != 0)
             {
+                App.Log($"ETW EnableTraceEx2 rc=0x{rc2:X8} handle={_sessionHandle}");
                 LastError = DescribeError(rc2);
                 Stop();
                 return false;
             }
             providers = 1;
             ProviderCount = providers;
+            // The consumer addresses the session by name from here on.
+            _sessionHandle = 0;
 
             return OpenConsumer();
         }
@@ -328,12 +340,15 @@ internal sealed unsafe class EtwNetworkCollector : IDisposable
             {
                 LoggerName = Marshal.StringToHGlobalUni(SessionName),
                 ProcessTraceMode = PROCESS_TRACE_MODE_REAL_TIME | PROCESS_TRACE_MODE_EVENT_RECORD,
+                Reserved = new byte[200],
             };
             Marshal.StructureToPtr(lf, logFile, false);
 
             _callbackDelegate = OnEvent;
             _callbackPtr = Marshal.GetFunctionPointerForDelegate(_callbackDelegate);
-            Marshal.WriteIntPtr(logFile, (int)Marshal.OffsetOf<EVENT_TRACE_LOGFILE>(nameof(EVENT_TRACE_LOGFILE.EventCallback)), _callbackPtr);
+            // EventCallback sits right after Reserved, IsKernelTrace padding and Context.
+            Marshal.WriteIntPtr(logFile, (int)Marshal.OffsetOf<EVENT_TRACE_LOGFILE>(nameof(EVENT_TRACE_LOGFILE.EventCallback)),
+                _callbackPtr);
 
             IntPtr handle = OpenTraceW(logFile);
             if (handle == IntPtr.Zero || handle.ToInt64() == -1)
@@ -346,6 +361,19 @@ internal sealed unsafe class EtwNetworkCollector : IDisposable
             _traceArray = new[] { handle };
             _stopping = false;
             _started = true;
+            uint loggerId = 0;
+            try
+            {
+                // LoggerId sits after ProcessTraceMode in EVENT_TRACE_LOGFILE; the provider enable
+                // call needs it so the kernel network events reach this consumer.
+                loggerId = (uint)Marshal.ReadInt32(logFile, Marshal.SizeOf<IntPtr>() * 2 + 8 + 4);
+                LoggerId = loggerId;
+                App.Log("ETW consumer opened, loggerId=" + loggerId);
+            }
+            catch (Exception ex)
+            {
+                App.Log("ETW loggerId read failed: " + ex.Message);
+            }
             _traceThread = new Thread(() =>
             {
                 try
@@ -373,6 +401,109 @@ internal sealed unsafe class EtwNetworkCollector : IDisposable
         finally
         {
             Marshal.FreeHGlobal(logFile);
+        }
+    }
+
+    /// <summary>Extracts pid and byte count from one kernel network payload.</summary>
+    private void OnEventFromData(ushort id, IntPtr data, int len)
+    {
+        try
+        {
+            int pid;
+            long size;
+            int sport = 0, dport = 0;
+            if (len >= 56)
+            {
+                pid = Marshal.ReadInt32(data, 8);
+                size = Marshal.ReadInt64(data, 12);
+                dport = IpHelper.PortFromNetwork(Marshal.ReadInt32(data, 24));
+                sport = IpHelper.PortFromNetwork(Marshal.ReadInt32(data, 28));
+            }
+            else if (len >= 32)
+            {
+                size = (uint)Marshal.ReadInt32(data, 0);
+                pid = Marshal.ReadInt32(data, 24);
+                dport = IpHelper.PortFromNetwork(Marshal.ReadInt32(data, 8));
+                sport = IpHelper.PortFromNetwork(Marshal.ReadInt32(data, 12));
+            }
+            else
+            {
+                return;
+            }
+
+            if (pid <= 0 || size <= 0) return;
+            if (size > 512L * 1024 * 1024) return;
+
+            Interlocked.Increment(ref _events);
+            lock (_lock)
+            {
+                var dict = id == EVENT_TYPE_RECV ? _rx : _tx;
+                dict.TryGetValue(pid, out long current);
+                dict[pid] = current + size;
+
+                int localPort = id == EVENT_TYPE_RECV ? dport : sport;
+                int remotePort = id == EVENT_TYPE_RECV ? sport : dport;
+                if (localPort > 0 && remotePort > 0)
+                {
+                    var conn = (pid, localPort);
+                    var connDict = id == EVENT_TYPE_RECV ? _connRx : _connTx;
+                    connDict.TryGetValue(conn, out long connCurrent);
+                    connDict[conn] = connCurrent + size;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            App.Log("ETW payload parse failed: " + ex.Message);
+        }
+    }
+    /// <summary>
+    /// Per-buffer callback. In buffer mode we walk the TP_POOL events ourselves; every offset is
+    /// computed explicitly so no managed struct layout can be wrong.
+    /// </summary>
+    private static byte[] ReadAt(IntPtr ptr, int offset, int count)
+    {
+        var buffer = new byte[count];
+        Marshal.Copy(IntPtr.Add(ptr, offset), buffer, 0, count);
+        return buffer;
+    }
+
+    private bool OnBuffer(IntPtr logFile)
+    {
+        try
+        {
+            // Buffer mode: EVENT_TRACE_LOGFILE.Filled holds the byte count of this buffer; each
+            // record is a TP_POOL EVENT_TRACE block with a 12 byte header (Type 10=SEND, 11=RECV).
+            int buffersRead = Marshal.ReadInt32(logFile, 24);
+            int filled = Marshal.ReadInt32(logFile, 348);
+            if (filled <= 0) return !_stopping;
+            IntPtr data = Marshal.ReadIntPtr(logFile, 352);
+            if (data == IntPtr.Zero) return !_stopping;
+
+            int offset = 0;
+            int parsed = 0;
+            while (offset + 12 <= filled)
+            {
+                int blockSize = (int)(int)BitConverter.ToUInt32(ReadAt(data, offset, 4), 0);
+                int type = (int)(int)BitConverter.ToUInt16(ReadAt(data, offset + 10, 2), 0);
+                if (blockSize < 12 || offset + blockSize > filled) break;
+                if (type == EVENT_TYPE_SEND || type == EVENT_TYPE_RECV)
+                {
+                    // Payload follows the EVENT_TRACE header; skip the WMI MOF header (variable).
+                    OnEventFromData((ushort)type, data + offset + 12, blockSize - 12);
+                    parsed++;
+                }
+                offset += blockSize;
+            }
+
+            Interlocked.Add(ref _events, parsed);
+            if (parsed > 0) Interlocked.Increment(ref _buffersWithEvents);
+            return !_stopping;
+        }
+        catch (Exception ex)
+        {
+            App.Log("ETW buffer callback failed: " + ex.Message);
+            return false;
         }
     }
 
@@ -517,11 +648,13 @@ internal sealed unsafe class EtwNetworkCollector : IDisposable
         IntPtr props = Marshal.AllocHGlobal(size);
         try
         {
-            FillProperties(props, size, EVENT_TRACE_REAL_TIME_MODE | EVENT_TRACE_SYSTEM_LOGGER_MODE);
+            // Session 0 + name addresses the existing session; a zeroed header is what ControlTrace
+            // expects for STOP. Leftovers from a crashed run make StartTrace return ERROR_BAD_ARGUMENTS.
+            FillProperties(props, size, 0);
             int rc = ControlTraceW(0, SessionName, props, EVENT_TRACE_CONTROL_STOP);
-            if (rc == ERROR_WMI_INSTANCE_NOT_FOUND || rc == ERROR_NOT_FOUND || rc == ERROR_INVALID_PARAMETER)
+            if (rc != 0 && rc != ERROR_WMI_INSTANCE_NOT_FOUND && rc != ERROR_NOT_FOUND)
             {
-                // nothing to clean up
+                App.Log($"ETW stop leftover session rc=0x{rc:X8}");
             }
         }
         catch { }
@@ -541,6 +674,8 @@ internal sealed unsafe class EtwNetworkCollector : IDisposable
             {
                 BufferSize = (uint)totalSize,
                 Flags = WNODE_FLAG_TRACED_GUID,
+                // QPC timestamps: event times are read as 100 ns ticks from the same counter.
+                ClientContext = 1,
             },
             BufferSize = (uint)totalSize,
             MinimumBuffers = 4,

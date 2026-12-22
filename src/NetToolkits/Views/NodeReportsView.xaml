@@ -1,0 +1,99 @@
+<UserControl x:Class="NetToolkits.Views.NodeReportsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0" Style="{StaticResource Card}" Padding="18,14">
+            <Grid>
+                <StackPanel>
+                    <TextBlock Text="观测记录" FontSize="15" FontWeight="SemiBold"/>
+                    <TextBlock x:Name="SummaryText" Style="{StaticResource Muted}" Margin="0,6,0,0" TextWrapping="Wrap"
+                               Text="每次检测结果自动保存在本机，可在此回顾、导出或提交贡献。"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <Button Content="导出本地报告" Style="{StaticResource FlatButton}" Padding="12,7" Margin="0,0,8,0" Click="OnExport"/>
+                    <Button Content="贡献全部（需审核）" Style="{StaticResource PrimaryButton}" Padding="12,7" Margin="0,0,8,0" Click="OnContribute"/>
+                    <Button Content="清空记录" Style="{StaticResource FlatButton}" Padding="12,7" Click="OnClear"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <Border Grid.Row="1" Style="{StaticResource Panel}" Margin="0,12,0,0">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="2*"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="1.2*"/>
+                </Grid.RowDefinitions>
+
+                <Grid Grid.Row="0" Margin="16,12,16,8">
+                    <TextBlock Text="按站点汇总（近 30 天本机观测）" FontSize="13.5" FontWeight="SemiBold"/>
+                    <TextBlock x:Name="LastUpdated" Style="{StaticResource Muted}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                </Grid>
+
+                <DataGrid x:Name="SiteGrid" Grid.Row="1" Margin="6,0,6,6" RowHeight="32">
+                    <DataGrid.Columns>
+                        <DataGridTemplateColumn Header="站点" Width="*">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                        <TextBlock Text="{Binding Host}" Style="{StaticResource Muted}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTemplateColumn Header="最近判定" Width="130">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <Border x:Name="VerdictPill" CornerRadius="10" Padding="10,3" HorizontalAlignment="Left"
+                                            Background="{DynamicResource PillOkBrush}">
+                                        <TextBlock x:Name="VerdictLabel" Text="{Binding LastVerdictText}" FontSize="11"
+                                                   Foreground="{DynamicResource TextBrush}"/>
+                                    </Border>
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding VerdictKey}" Value="degraded">
+                                            <Setter TargetName="VerdictPill" Property="Background" Value="{DynamicResource PillWarnBrush}"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding VerdictKey}" Value="down">
+                                            <Setter TargetName="VerdictPill" Property="Background" Value="{DynamicResource PillDangerBrush}"/>
+                                            <Setter TargetName="VerdictLabel" Property="Foreground" Value="{DynamicResource DangerBrush}"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding VerdictKey}" Value="blocked">
+                                            <Setter TargetName="VerdictPill" Property="Background" Value="{DynamicResource PillDangerBrush}"/>
+                                            <Setter TargetName="VerdictLabel" Property="Foreground" Value="{DynamicResource DangerBrush}"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding VerdictKey}" Value="unknown">
+                                            <Setter TargetName="VerdictPill" Property="Background" Value="{DynamicResource PillInfoBrush}"/>
+                                            <Setter TargetName="VerdictLabel" Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTextColumn Header="成功/总数" Binding="{Binding SuccessText}" Width="110"/>
+                        <DataGridTextColumn Header="平均 TCP" Binding="{Binding AvgTcpText}" Width="100"/>
+                        <DataGridTextColumn Header="最近时间" Binding="{Binding LastTimeText}" Width="150"/>
+                    </DataGrid.Columns>
+                </DataGrid>
+
+                <TextBlock Grid.Row="2" Text="最近一次检测的逐项结果" FontSize="13.5" FontWeight="SemiBold" Margin="16,4,16,6"/>
+                <DataGrid x:Name="RecentGrid" Grid.Row="3" Margin="6,0,6,10" RowHeight="32">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="时间" Binding="{Binding TimeText}" Width="150"/>
+                        <DataGridTextColumn Header="站点" Binding="{Binding Name}" Width="160"/>
+                        <DataGridTextColumn Header="判定" Binding="{Binding VerdictText}" Width="100"/>
+                        <DataGridTextColumn Header="置信度" Binding="{Binding ConfidenceText}" Width="80"/>
+                        <DataGridTextColumn Header="失败环节" Binding="{Binding FailureText}" Width="140"/>
+                        <DataGridTextColumn Header="DNS/TCP/HTTP (ms)" Binding="{Binding TimingText}" Width="*"/>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

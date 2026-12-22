@@ -53,6 +53,15 @@ public partial class App : Application
 
     public Services.NetCapture.CertificateAuthority CertificateAuthority { get; private set; } = null!;
 
+    /// <summary>On-disk NetNoder history powering the 观测记录 page.</summary>
+    public Services.NodeHistoryStore? NodeHistory { get; private set; }
+
+    /// <summary>Raised after each probe result so open pages can refresh.</summary>
+    public event Action<IReadOnlyList<Services.NetNoder.NodeResult>>? NodeRunFinished;
+
+    /// <summary>Notifies listeners that another probe result landed.</summary>
+    public void NotifyNodeRun(IReadOnlyList<Services.NetNoder.NodeResult> results) => NodeRunFinished?.Invoke(results);
+
     private readonly List<Services.NetNoder.NodeResult> _nodeResults = new();
 
     /// <summary>Module currently displayed by the shell (moniter / noder / capture).</summary>
@@ -169,10 +178,71 @@ public partial class App : Application
 
     public event EventHandler<string>? ModuleChanged;
 
+    private const string InstanceMutexName = @"Local\NetToolkits.Instance.7D1F0A2C";
+    private const string ActivateEventName = @"Local\NetToolkits.Activate.7D1F0A2C";
+    private Mutex? _instanceMutex;
+    private EventWaitHandle? _activateEvent;
+    private RegisteredWaitHandle? _activateWait;
+
+    /// <summary>True when this process owns the application mutex.</summary>
+    private bool TryBecomePrimaryInstance()
+    {
+        _instanceMutex = new Mutex(initiallyOwned: true, InstanceMutexName, out bool created);
+        if (!created)
+        {
+            _instanceMutex.Dispose();
+            _instanceMutex = null;
+            return false;
+        }
+
+        // A second instance signals this event; we bring the main window forward instead of starting up.
+        _activateEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ActivateEventName);
+        _activateWait = ThreadPool.RegisterWaitForSingleObject(_activateEvent, (_, _) =>
+        {
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (MainWindow is not Window window) return;
+                if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
+                window.Show();
+                window.Activate();
+                window.Topmost = true;
+                window.Topmost = false;
+            });
+        }, null, Timeout.Infinite, executeOnlyOnce: false);
+        return true;
+    }
+
+    /// <summary>Asks the already running instance to show itself.</summary>
+    private static void ActivateExistingInstance()
+    {
+        try
+        {
+            if (EventWaitHandle.TryOpenExisting(ActivateEventName, out var handle))
+            {
+                using (handle) handle.Set();
+            }
+        }
+        catch
+        {
+            // If the primary is still starting up, doing nothing is acceptable.
+        }
+    }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
         Log($"===== session start pid={Environment.ProcessId} args=[{string.Join(" ", e.Args)}] admin={Modules.NetMoniter.Native.Elevation.IsAdministrator()} ----");
+
+        // Single instance: elevate/restart and double-clicking a shortcut must not leave two
+        // copies (two tray icons, two probes, doubled traffic estimates) running side by side.
+        if (!TryBecomePrimaryInstance())
+        {
+            Log("another instance is running; activating it and exiting");
+            ActivateExistingInstance();
+            Shutdown(0);
+            return;
+        }
+
         DispatcherUnhandledException += OnUnhandledException;
         AppDomain.CurrentDomain.UnhandledException += (_, args) => Log("fatal: " + (args.ExceptionObject as Exception));
 
@@ -220,6 +290,7 @@ public partial class App : Application
 
         Capture = new Services.NetCapture.CaptureEngine();
         CertificateAuthority = new Services.NetCapture.CertificateAuthority(Settings.Root);
+        NodeHistory = new Services.NodeHistoryStore(Settings.Root);
 
         try
         {
@@ -232,14 +303,9 @@ public partial class App : Application
 
         bool forceElevated = e.Args.Any(a => a.Equals("--elevated", StringComparison.OrdinalIgnoreCase));
         bool wantEnhanced = forceElevated || Settings.StartElevated;
-        if (wantEnhanced && Modules.NetMoniter.Native.Elevation.IsAdministrator())
-        {
-            Traffic.StartEnhanced();
-        }
-        else
-        {
-            Traffic.StartStandard();
-        }
+        // Never block startup on the ETW handshake: the UI opens in the fast standard mode and the
+        // kernel session is attached afterwards.
+        Traffic.StartStandard();
         Traffic.Start();
 
         var window = new MainWindow();
@@ -248,6 +314,17 @@ public partial class App : Application
         window.Show();
         InitTray();
         Log("window shown; traffic mode=" + Traffic.Mode + " state=" + Traffic.EtwState);
+
+        if (wantEnhanced && Modules.NetMoniter.Native.Elevation.IsAdministrator())
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                Log("attaching ETW after startup");
+                Traffic.Restart(CollectionMode.Enhanced);
+                Log("ETW attach result: mode=" + Traffic.Mode + " state=" + Traffic.EtwState + " error=" + (Traffic.LastError ?? "-"));
+
+            }), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+        }
 
         if (Settings.FloatingWindow)
         {

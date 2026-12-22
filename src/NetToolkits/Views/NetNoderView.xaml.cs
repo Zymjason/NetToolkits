@@ -127,6 +127,7 @@ public partial class NetNoderView : UserControl
         Progress.Visibility = Visibility.Visible;
         Progress.Value = 0;
         _results.Clear();
+        string runId = Guid.NewGuid().ToString("N");
 
         int done = 0;
         foreach (var row in targets)
@@ -140,6 +141,9 @@ public partial class NetNoderView : UserControl
                 row.Result = result;
                 _results.Add(result);
                 RefreshRow(row);
+                // Persist each result as it lands so the 观测记录 page tracks the run live.
+                App.Instance.NodeHistory?.AppendRun(runId, _results);
+                App.Instance.NotifyNodeRun(_results);
             }
             catch (OperationCanceledException)
             {
@@ -158,6 +162,8 @@ public partial class NetNoderView : UserControl
         Progress.Visibility = Visibility.Collapsed;
         StatusText.Text = $"完成 {_results.Count} 个站点 · {DateTime.Now:HH:mm:ss}（结果仅保存在本机）";
         App.Instance.RecordNodeResults(_results);
+        App.Instance.NodeHistory?.AppendRun(runId, _results);
+        App.Instance.NotifyNodeRun(_results);
     }
 
     private void RefreshRow(SiteRow row)
@@ -167,8 +173,17 @@ public partial class NetNoderView : UserControl
         {
             _rows[index] = row;
             SiteGrid.SelectedIndex = index;
+            SiteGrid.ScrollIntoView(row); // keep the freshly measured site in view while running
         }
+        // Live追踪：每完成一个站点就立即刷新证据面板与汇总。
+        ShowSteps();
+        int up = _results.Count(r => r.Verdict == NodeVerdict.Up);
+        StatusText.Text = $"{SiteRowLiveSummary(up, _results.Count)} · 已完成 {_results.Count}/…";
     }
+
+    private static string SiteRowLiveSummary(int up, int total) => total == 0
+        ? string.Empty
+        : (up == total ? $"全部正常（{up}）" : $"正常 {up} / 已测 {total}");
 
     private void ShowSteps()
     {

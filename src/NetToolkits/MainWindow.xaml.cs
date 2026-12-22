@@ -352,6 +352,12 @@ public partial class MainWindow : Window
     private void OnModuleChanged(object sender, RoutedEventArgs e)
     {
         if (MoniterNav == null) return;
+        // These handlers also fire while the XAML tree is still being built, before later fields
+        // exist. Bail out early so a half-constructed window never swallows navigation.
+        if (PageHost == null || LivePanel == null || ModeCard == null || NoderNav == null || CaptureNav == null || ModuleLabel == null)
+        {
+            return;
+        }
         bool moniter = ModMoniter.IsChecked == true;
         bool noder = ModNoder.IsChecked == true;
 
@@ -372,8 +378,11 @@ public partial class MainWindow : Window
         ReportsPanel.Visibility = tag == "reports" ? Visibility.Visible : Visibility.Collapsed;
         AlertsPanel.Visibility = tag == "alerts" ? Visibility.Visible : Visibility.Collapsed;
         SettingsPanel.Visibility = tag == "settings" ? Visibility.Visible : Visibility.Collapsed;
-        NoderPanel.Visibility = tag is "noder-check" or "noder-reports" ? Visibility.Visible : Visibility.Collapsed;
-        CapturePanel.Visibility = tag is "capture-live" or "capture-https" ? Visibility.Visible : Visibility.Collapsed;
+        // Every sidebar entry owns its own page: nothing is shared between two navigation items.
+        NoderPanel.Visibility = tag == "noder-check" ? Visibility.Visible : Visibility.Collapsed;
+        NoderReportsPanel.Visibility = tag == "noder-reports" ? Visibility.Visible : Visibility.Collapsed;
+        CapturePanel.Visibility = tag == "capture-live" ? Visibility.Visible : Visibility.Collapsed;
+        CaptureHttpsPanel.Visibility = tag == "capture-https" ? Visibility.Visible : Visibility.Collapsed;
         if (tag == "about") EnsureAboutPage();
         if (App.Instance.AboutPage != null)
         {

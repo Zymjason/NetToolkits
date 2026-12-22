@@ -99,7 +99,7 @@ public partial class LiveView : UserControl
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine("LiveView.Apply failed: " + ex);
+            App.Log("LiveView.Apply failed: " + ex);
         }
     }
 

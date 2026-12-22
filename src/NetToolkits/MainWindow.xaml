@@ -231,6 +231,8 @@
                         <tk:AlertsView x:Name="AlertsPanel" Visibility="Collapsed"/>
                         <tk:NetNoderView x:Name="NoderPanel" Visibility="Collapsed"/>
                         <tk:NetCaptureView x:Name="CapturePanel" Visibility="Collapsed"/>
+                        <tk:NodeReportsView x:Name="NoderReportsPanel" Visibility="Collapsed"/>
+                        <tk:CaptureHttpsView x:Name="CaptureHttpsPanel" Visibility="Collapsed"/>
                         <views:SettingsView x:Name="SettingsPanel" Visibility="Collapsed"/>
                     </Grid>
 

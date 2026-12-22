@@ -50,6 +50,7 @@ public partial class SettingsView : UserControl
                     break;
                 }
             }
+            RefreshTokenState();
             DataPathText.Text = "数据目录：" + value.Root + "\n数据库文件：" + value.DatabasePath + "\n当前权限：" + (Elevation.IsAdministrator() ? "管理员" : "普通用户");
             _syncing = false;
             SyncModeRadios();
@@ -165,6 +166,39 @@ public partial class SettingsView : UserControl
         App.Instance.Bridge.RefreshTotals();
     }
 
+    // ---------------- GitHub account ----------------
+
+    private global::NetToolkits.Services.ReportSubmitter? _submitter;
+
+    private void RefreshTokenState()
+    {
+        try
+        {
+            _submitter ??= new global::NetToolkits.Services.ReportSubmitter(App.Instance.Settings.Root);
+            bool has = _submitter.HasToken;
+            TokenStatus.Text = has ? "已登录：令牌已加密保存在本机，可随时移除" : "未登录";
+            
+        }
+        catch
+        {
+            TokenStatus.Text = "令牌状态未知";
+        }
+    }
+
+    private void OnGitHubLogin(object sender, RoutedEventArgs e)
+    {
+        var dialog = new global::NetToolkits.Views.GitHubTokenDialog { Owner = Window.GetWindow(this) };
+        dialog.ShowDialog();
+        RefreshTokenState();
+    }
+
+    private void OnGitHubLogout(object sender, RoutedEventArgs e)
+    {
+        if (MessageBox.Show("移除后，实名上报与 NetNoder 贡献将无法提交。确定移除本机保存的令牌？",
+                "GitHub 账号", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        _submitter?.SignOut();
+        RefreshTokenState();
+    }
     private void OnOpenData(object sender, RoutedEventArgs e)
     {
         if (_settings == null) return;

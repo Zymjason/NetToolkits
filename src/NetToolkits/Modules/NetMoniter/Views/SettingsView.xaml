@@ -106,6 +106,7 @@
 
             <!-- Data -->
             <Border Style="{StaticResource Card}" Padding="20,18" Margin="0,14,0,0">
+
                 <StackPanel>
                     <TextBlock Text="数据与关于" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,12"/>
                     <TextBlock x:Name="DataPathText" Style="{StaticResource Muted}" TextWrapping="Wrap"/>
@@ -114,7 +115,21 @@
                         <Button Content="清空历史数据" Style="{StaticResource FlatButton}" Click="OnClearData" Foreground="{StaticResource DangerBrush}"/>
                     </StackPanel>
                     <TextBlock Margin="0,18,0,0" Style="{StaticResource Muted}" TextWrapping="Wrap"
-                               Text="NetToolkits v1.0.0 · 按进程统计上传/下载流量的可视化监控工具。数据仅保存在本机，不会上传到任何服务器。"/>
+                               Text="数据仅保存在本机；只有你主动提交的报告才会离开设备。"/>
+                </StackPanel>
+            </Border>
+
+            <!-- GitHub account -->
+            <Border Style="{StaticResource Card}" Padding="20,18" Margin="0,14,0,0">
+                <StackPanel>
+                    <TextBlock Text="GitHub 账号" FontSize="15" FontWeight="SemiBold"/>
+                    <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,6,0,0"
+                               Text="实名上报（PCDN 风险库、NetNoder 观测贡献）需要一个 GitHub 令牌，用于替你创建待审核的 Issue。令牌用 Windows DPAPI 加密保存在本机，只在你点击提交时使用，可随时移除。"/>
+                    <TextBlock x:Name="TokenStatus" Style="{StaticResource Muted}" Margin="0,10,0,0" Text="未登录"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                        <Button Content="登录 GitHub" Style="{StaticResource PrimaryButton}" Padding="14,7" Margin="0,0,8,0" Click="OnGitHubLogin"/>
+                        <Button Content="移除令牌" Style="{StaticResource FlatButton}" Padding="14,7" Click="OnGitHubLogout"/>
+                    </StackPanel>
                 </StackPanel>
             </Border>
         </StackPanel>
