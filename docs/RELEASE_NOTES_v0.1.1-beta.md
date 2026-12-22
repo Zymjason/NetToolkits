@@ -1,6 +1,6 @@
 # NetToolkits 0.1.1-beta
 
-修复 0.1.0-beta 用户反馈的问题，并为 NetCapture 增加 HTTP/HTTPS 解包。版本号按规则只递增补丁位（`c`）。
+为 NetCapture 增加 HTTP/HTTPS 解包，并完善界面细节。版本号按规则递增补丁位（`c`）。
 
 ## 下载
 

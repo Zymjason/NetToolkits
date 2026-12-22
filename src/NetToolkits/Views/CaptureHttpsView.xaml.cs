@@ -88,8 +88,8 @@ public partial class CaptureHttpsView : UserControl
     {
         try
         {
-            var ca = App.Instance.CertificateAuthority;
-            ProxyStatus.Text = ca.Exists
+            var ca = App.Instance.ManagedCa;
+            ProxyStatus.Text = ca.HasKey
                 ? (ca.IsInstalledTrusted()
                     ? $"根证书已安装（有效期至 {ca.NotAfter:yyyy-MM-dd}），用完后请卸载"
                     : "根证书已生成，尚未安装到受信任根")
@@ -132,8 +132,8 @@ public partial class CaptureHttpsView : UserControl
     {
         try
         {
-            var ca = App.Instance.CertificateAuthority;
-            ca.EnsureCreated();
+            var ca = App.Instance.ManagedCa;
+            ca.EnsureRoot();
             RefreshCertificateState();
             ProxyStatus.Text += " · 文件：" + ca.CertificatePath;
         }
@@ -148,14 +148,14 @@ public partial class CaptureHttpsView : UserControl
         if (MessageBox.Show(
                 "安装后本机受信任的根证书会包含 NetToolkits 的本地 CA，任何持有其私钥的程序理论上都能解密本机 HTTPS。\n\n确定要安装吗？",
                 "安装根证书", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
-        bool ok = App.Instance.CertificateAuthority.InstallTrusted();
+        bool ok = App.Instance.ManagedCa.InstallTrusted();
         RefreshCertificateState();
         ProxyStatus.Text = ok ? "已安装到当前用户的受信任根证书" : "安装失败（可能被系统策略阻止）";
     }
 
     private void OnRemoveCa(object sender, RoutedEventArgs e)
     {
-        bool ok = App.Instance.CertificateAuthority.RemoveTrusted();
+        bool ok = App.Instance.ManagedCa.RemoveTrusted();
         RefreshCertificateState();
         ProxyStatus.Text = ok ? "已从受信任根证书中移除" : "移除失败，请手动在证书管理器中删除";
     }

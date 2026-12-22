@@ -104,8 +104,10 @@
             </Grid>
         </Border>
 
-        <TextBlock x:Name="LastProblemText" Grid.Row="2" Style="{StaticResource Muted}" Foreground="{DynamicResource DangerBrush}" Margin="2,4,0,0" TextWrapping="Wrap"/>
-        <TextBlock x:Name="FooterLine" Grid.Row="2" Style="{StaticResource Muted}" Margin="2,10,0,0"
-                   Text="代理未启动。安装根证书并启动代理后，经代理的请求会实时出现在上方列表。"/>
+        <StackPanel Grid.Row="2">
+            <TextBlock x:Name="LastProblemText" Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="2,2,0,0"/>
+            <TextBlock x:Name="FooterLine" Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="2,4,0,0"
+                       Text="代理未启动。安装根证书并启动代理后，经代理的请求会实时出现在上方列表。"/>
+        </StackPanel>
     </Grid>
 </UserControl>

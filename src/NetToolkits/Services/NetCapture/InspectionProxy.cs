@@ -3,6 +3,11 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
+using Org.BouncyCastle.Crypto.Prng;
+using Org.BouncyCastle.Security;
+using Org.BouncyCastle.Tls;
+using Org.BouncyCastle.Tls.Crypto.Impl.BC;
+using TlsServerProtocol = Org.BouncyCastle.Tls.TlsServerProtocol;
 using System.Linq;
 using System.Net;
 using System.Net.Sockets;
@@ -113,7 +118,7 @@ public sealed class CertificateAuthority
 
         using var rsa = RSA.Create(2048);
         var subject = new X500DistinguishedName("CN=NetToolkits Local Capture CA, O=NetToolkits, OU=Local Only");
-        var request = new CertificateRequest(subject, rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        var request = new System.Security.Cryptography.X509Certificates.CertificateRequest(subject, rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         request.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
         request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign, true));
         request.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(request.PublicKey, false));
@@ -151,7 +156,7 @@ public sealed class CertificateAuthority
         var root = EnsureCreated();
 
         var rsa = RSA.Create(2048);
-        var request = new CertificateRequest($"CN={host}", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        var request = new System.Security.Cryptography.X509Certificates.CertificateRequest($"CN={host}", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         var san = new SubjectAlternativeNameBuilder();
         if (IPAddress.TryParse(host, out var ip)) san.AddIpAddress(ip);
         else san.AddDnsName(host);
@@ -273,6 +278,7 @@ public sealed class InspectionProxy : IDisposable
     private TcpListener? _listener;
     private CancellationTokenSource? _cts;
     private readonly CertificateAuthority _ca;
+    private readonly ManagedCertificateAuthority _managedCa;
 
     /// <summary>
     /// Optional upstream proxy ("127.0.0.1:7892"). When the machine already routes through a local
@@ -306,7 +312,12 @@ public sealed class InspectionProxy : IDisposable
     public bool Running => _listener != null;
     public IReadOnlyList<HttpExchange> Exchanges => _exchanges.ToList();
 
-    public InspectionProxy(CertificateAuthority ca) => _ca = ca;
+    public InspectionProxy(CertificateAuthority ca)
+    {
+        _ca = ca;
+        // The managed authority only needs the data directory that owns the .cer file.
+        _managedCa = new ManagedCertificateAuthority(Path.GetDirectoryName(Path.GetDirectoryName(ca.CertificatePath))!);
+    }
 
     public bool Start(int port, out string error)
     {
@@ -377,24 +388,23 @@ public sealed class InspectionProxy : IDisposable
                 await stream.WriteAsync(ok, token);
                 await stream.FlushAsync(token);
 
-                using var tlsIn = new SslStream(stream, leaveInnerStreamOpen: false);
+                // Fully managed TLS server: no Windows key container is required, so capture works on
+                // managed devices and in locked-down profiles. HTTP/1.1 only (the recorder parses one
+                // request at a time).
+                TlsServerProtocol? tlsClient = null;
+                Stream tlsIn;
                 try
                 {
-                    var leaf = _ca.GetLeaf(host);
-                    await tlsIn.AuthenticateAsServerAsync(new SslServerAuthenticationOptions
-                    {
-                        ServerCertificate = leaf,
-                        ClientCertificateRequired = false,
-                        // HTTP/1.1 only: the recorder parses one request at a time.
-                        ApplicationProtocols = new List<SslApplicationProtocol> { SslApplicationProtocol.Http11 },
-                        EnabledSslProtocols = System.Security.Authentication.SslProtocols.Tls12
-                                              | System.Security.Authentication.SslProtocols.Tls13,
-                    }, token);
+                    var leaf = _managedCa.GetLeaf(host);
+                    var crypto = new BcTlsCrypto(new SecureRandom());
+                    tlsClient = new TlsServerProtocol(stream);
+                    tlsClient.Accept(new ManagedTlsServer(leaf, crypto));
+                    tlsIn = tlsClient.Stream;
                 }
                 catch (Exception ex)
                 {
-                    Note("客户端 TLS 握手失败（" + host + "）：" + ex.GetType().Name + " " + ex.Message + (ex.InnerException != null ? " / " + ex.InnerException.Message : "") + (ex.StackTrace ?? ""));
-                    return; // Client refused the leaf (pinning or user cancelled).
+                    Note("客户端 TLS 握手失败（" + host + "）：" + ex.GetType().Name + " " + ex.Message);
+                    return;
                 }
                 Stream upstreamRaw;
                 try
@@ -450,9 +460,12 @@ public sealed class InspectionProxy : IDisposable
                         Status = response.status,
                         RequestHeaders = Shorten(innerHeaders),
                         ResponseHeaders = Shorten(responseHeaders),
-                        TlsInfo = $"TLS {tlsIn.SslProtocol}",
+                        TlsInfo = "TLS（托管实现）",
                         RequestLength = requestBody.Length,
-                        ResponseLength = responseBody.Length,
+                        // Prefer the declared body size: a chunked/streamed reply may not expose it.
+                        ResponseLength = responseBody.Length > 0
+                            ? responseBody.Length
+                            : ParseContentLength(responseHeaders),
                         ContentType = ExtractHeader(responseHeaders, "Content-Type") ?? string.Empty,
                         RequestBody = Decode(requestBody, ExtractHeader(innerHeaders, "Content-Encoding")),
                         ResponseBody = Decode(responseBody, ExtractHeader(responseHeaders, "Content-Encoding")),
@@ -551,7 +564,7 @@ public sealed class InspectionProxy : IDisposable
             client.Dispose();
             throw new IOException("上游代理拒绝连接：" + (statusLine ?? "无响应"));
         }
-        Note("上游隧道已建立：" + statusLine);
+        // Successful handshakes are not problems; do not paint them as errors.
         return stream;
     }
 

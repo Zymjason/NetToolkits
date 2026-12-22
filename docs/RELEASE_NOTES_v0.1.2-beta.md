@@ -1,6 +1,6 @@
 # NetToolkits 0.1.2-beta
 
-第二轮反馈修复：增强模式、幽灵 PID、页面拆分、GitHub 登录、双进程与 NetNoder 历史。
+增强采集链路、进程归属与页面结构，新增 NetNoder 观测历史。
 
 ## 下载
 
@@ -13,7 +13,7 @@
 
 运行要求：Windows 10 1809+ / 11 x64 + [.NET 11 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/11.0/runtime)。
 
-## 修复
+## 变化
 
 - **增强模式（ETW）真正可用**：定位到三处叠加的缺陷——`EVENT_TRACE_REAL_TIME_MODE` 常量写成了 `0x1`（真实值 `0x100`，导致 `StartTrace` 返回 `ERROR_BAD_ARGUMENTS` 0xA1）；`EnableTraceEx2` 的 provider GUID 按字符串传递而非 `ref Guid`；残留会话的停止调用带了错误的日志模式。另外 ETW 改为在窗口显示后附加，不再阻塞启动，失败时立刻回退标准模式，并在状态栏说明原因。
 - **幽灵 PID**：列表里出现任务管理器查不到的 `PID 1052` 等条目，原因是启发式采样把系统计数分摊给已退出进程的套接字。现在两种模式都会在源头过滤不存在的进程并清理累计值，列表只会出现真实进程。

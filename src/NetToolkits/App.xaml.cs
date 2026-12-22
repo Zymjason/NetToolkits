@@ -53,6 +53,9 @@ public partial class App : Application
 
     public Services.NetCapture.CertificateAuthority CertificateAuthority { get; private set; } = null!;
 
+    /// <summary>Managed replacement for the legacy CA; its keys never touch a Windows key container.</summary>
+    public Services.NetCapture.ManagedCertificateAuthority ManagedCa { get; private set; } = null!;
+
     /// <summary>True when no writable database could be opened; history lives in memory only.</summary>
     public bool StorageUnavailable { get; private set; }
 
@@ -328,6 +331,7 @@ public partial class App : Application
 
         Capture = new Services.NetCapture.CaptureEngine();
         CertificateAuthority = new Services.NetCapture.CertificateAuthority(Settings.Root);
+        ManagedCa = new Services.NetCapture.ManagedCertificateAuthority(Settings.Root);
         NodeHistory = new Services.NodeHistoryStore(Settings.Root);
 
         try
