@@ -194,14 +194,6 @@
                             </RadioButton>
                             <Button x:Name="CollapseButton" Content="◀ 收起侧栏" Style="{StaticResource FlatButton}" Click="OnToggleSidebar"
                                     Margin="0,4,0,0" HorizontalAlignment="Stretch" FontSize="11.5" ToolTip="收起后只显示图标 (Ctrl+B)"/>
-                            <Border x:Name="ModeCard" Style="{StaticResource Card}" Margin="2,8,2,0" Padding="12,10">
-                                <StackPanel>
-                                    <TextBlock Text="采集模式" Style="{StaticResource CardTitle}"/>
-                                    <TextBlock x:Name="ModeTitle" Text="标准模式" FontSize="14" FontWeight="SemiBold" Margin="0,5,0,2"/>
-                                    <TextBlock x:Name="ModeDetail" Style="{StaticResource Muted}" TextWrapping="Wrap" Text="按进程估算流量，无需管理员权限。"/>
-                                    <Button x:Name="ElevateButton" Style="{StaticResource PrimaryButton}" Content="以管理员身份重启" Margin="0,9,0,0" Click="OnElevateClick"/>
-                                </StackPanel>
-                            </Border>
                         </StackPanel>
                     </Grid>
                 </Border>

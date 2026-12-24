@@ -8,7 +8,7 @@
                 <StackPanel>
                     <TextBlock Text="采集模式" FontSize="15" FontWeight="SemiBold"/>
                     <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,4,0,14"
-                               Text="NetToolkits 支持两种采集通道，可随时切换。增强模式需要管理员权限。"/>
+                               Text="NetToolkits 支持两种采集通道，可随时切换。增强模式与任务管理器的「网络」列同源（Microsoft-Windows-Kernel-Network 事件），覆盖 TCP / UDP 的 IPv4 与 IPv6，需要管理员权限。"/>
 
             <Border Background="{DynamicResource PanelAltBrush}" CornerRadius="10" Padding="16,12" Margin="0,0,0,10">
                 <Grid>
@@ -59,6 +59,8 @@
                         <Button Content="切换到增强模式" Style="{StaticResource PrimaryButton}" Click="OnSwitchEnhanced" Margin="0,0,8,0"/>
                         <Button Content="切换到标准模式" Style="{StaticResource FlatButton}" Click="OnSwitchStandard"/>
                     </StackPanel>
+                    <TextBlock x:Name="WfpStatus" Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,12,0,0"
+                               Text="WFP 探测中…"/>
                 </StackPanel>
             </Border>
 
@@ -117,6 +119,25 @@
                 </StackPanel>
             </Border>
 
+            <!-- Traffic accounting scope -->
+            <Border Style="{StaticResource Card}" Padding="20,18" Margin="0,14,0,0">
+                <StackPanel>
+                    <TextBlock Text="流量统计口径" FontSize="15" FontWeight="SemiBold"/>
+                    <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,6,0,0"
+                               Text="标准模式没有逐进程字节计数，只能把整机计数分摊给连接。虚拟网卡（Hyper-V / WSL / Docker / VMware / VPN TUN）会把同一份流量再算一遍，因此默认只统计有默认网关的那张网卡。下面是每张网卡的取舍与累计字节，可用于核对读数。"/>
+                    <CheckBox x:Name="TrafficScopeBox" Margin="0,12,0,0" Checked="OnTrafficScopeChanged" Unchecked="OnTrafficScopeChanged"
+                              Content="仅统计默认出口网卡（推荐；勾掉则累加所有物理网卡）"/>
+                    <Border Background="{DynamicResource InputBrush}" CornerRadius="8" Padding="10,8" Margin="0,12,0,0">
+                        <StackPanel>
+                            <TextBlock x:Name="AdapterDiag" TextWrapping="Wrap" FontFamily="Consolas" FontSize="11"
+                                       Foreground="{DynamicResource InputTextBrush}"/>
+                            <Button Content="刷新网卡读数" Style="{StaticResource FlatButton}" Padding="10,4" FontSize="11.5"
+                                    Margin="0,8,0,0" HorizontalAlignment="Left" Click="OnRefreshAdapters"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </Border>
+
             <!-- Appearance -->
             <Border Style="{StaticResource Card}" Padding="20,18" Margin="0,14,0,0">
                 <StackPanel>
@@ -136,6 +157,24 @@
                 </StackPanel>
             </Border>
 
+            <!-- Tray mini window -->
+            <Border Style="{StaticResource Card}" Padding="20,18" Margin="0,14,0,0">
+                <StackPanel>
+                    <TextBlock Text="托盘与悬浮窗" FontSize="15" FontWeight="SemiBold"/>
+                    <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,6,0,0"
+                               Text="单击托盘图标显示 / 隐藏悬浮窗，双击托盘图标打开主窗口。下面决定悬浮窗里显示哪些内容（全部关掉时会自动回退为显示上下行速率）。"/>
+                    <CheckBox x:Name="FloatingDownBox" Content="下行速率" Margin="0,12,0,0" Checked="OnFloatingContentChanged" Unchecked="OnFloatingContentChanged"/>
+                    <CheckBox x:Name="FloatingUpBox" Content="上行速率" Margin="0,6,0,0" Checked="OnFloatingContentChanged" Unchecked="OnFloatingContentChanged"/>
+                    <CheckBox x:Name="FloatingTodayBox" Content="今日用量" Margin="0,6,0,0" Checked="OnFloatingContentChanged" Unchecked="OnFloatingContentChanged"/>
+                    <CheckBox x:Name="FloatingAlertsBox" Content="未读告警数" Margin="0,6,0,0" Checked="OnFloatingContentChanged" Unchecked="OnFloatingContentChanged"/>
+                    <CheckBox x:Name="FloatingTopBox" Content="最忙进程" Margin="0,6,0,0" Checked="OnFloatingContentChanged" Unchecked="OnFloatingContentChanged"/>
+                    <CheckBox x:Name="FloatingTopmostBox" Content="悬浮窗始终置顶" Margin="0,10,0,0" Checked="OnFloatingContentChanged" Unchecked="OnFloatingContentChanged"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                        <Button Content="预览悬浮窗" Style="{StaticResource FlatButton}" Padding="14,7" Click="OnPreviewFloating"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
             <!-- Behaviour -->
             <Border Style="{StaticResource Card}" Padding="20,18" Margin="0,14,0,0">
                 <StackPanel>
@@ -145,6 +184,9 @@
                     <CheckBox x:Name="AutoStartBox" Content="开机自启动" Margin="0,6" Checked="OnAutoStart" Unchecked="OnAutoStart"/>
                     <CheckBox x:Name="DebugModeBox" Content="调试模式：保留已退出或无法识别的进程行（用于排查归属问题）"
                               Margin="0,10,0,0" Checked="OnDebugModeChanged" Unchecked="OnDebugModeChanged"/>
+                    <CheckBox x:Name="ShowIdleBox" Content="实时监控列出没有流量的进程（像任务管理器一样常驻显示）"
+                              Margin="0,10,0,0" Checked="OnShowIdleChanged" Unchecked="OnShowIdleChanged"
+                              ToolTip="开启后所有运行中的进程都会出现在列表里，暂时没有流量的显示 0 B/s；关闭则只显示有过流量的进程。"/>
 
                     <Grid Margin="0,14,0,0">
                         <StackPanel Orientation="Horizontal">
@@ -186,6 +228,21 @@
                     <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
                         <Button Content="登录 GitHub" Style="{StaticResource PrimaryButton}" Padding="14,7" Margin="0,0,8,0" Click="OnGitHubLogin"/>
                         <Button Content="移除令牌" Style="{StaticResource FlatButton}" Padding="14,7" Click="OnGitHubLogout"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- Install / uninstall -->
+            <Border Style="{StaticResource Card}" Padding="20,18" Margin="0,14,0,0">
+                <StackPanel>
+                    <TextBlock Text="安装与卸载" FontSize="15" FontWeight="SemiBold"/>
+                    <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,6,0,0"
+                               Text="通过安装包安装后，双击任意更新版本的安装包即可静默覆盖升级，不再逐次询问；升级与卸载都不会删除流量历史。"/>
+                    <TextBlock x:Name="InstallInfoText" Style="{StaticResource Muted}" Margin="0,10,0,0" Text="正在读取安装信息…"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                        <Button Content="打开安装目录" Style="{StaticResource FlatButton}" Padding="14,7" Margin="0,0,8,0" Click="OnOpenInstallFolder"/>
+                        <Button Content="卸载 NetToolkits" Style="{StaticResource FlatButton}" Padding="14,7"
+                                Foreground="{StaticResource DangerBrush}" Click="OnUninstallClick"/>
                     </StackPanel>
                 </StackPanel>
             </Border>

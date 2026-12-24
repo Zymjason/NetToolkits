@@ -350,6 +350,10 @@ public partial class App : Application
     /// <summary>True when this process owns the application mutex.</summary>
     private bool TryBecomePrimaryInstance()
     {
+        // Test/screenshot harnesses run next to a live instance; they opt out of the single-instance
+        // gate instead of stealing focus from the user's running copy.
+        if (Environment.GetEnvironmentVariable("NETTOOLKITS_NO_SINGLE_INSTANCE") == "1") return true;
+
         _instanceMutex = new Mutex(initiallyOwned: true, InstanceMutexName, out bool created);
         if (!created)
         {
@@ -623,6 +627,7 @@ public partial class App : Application
         bool show = forceShow || !_floating.IsVisible;
         if (show)
         {
+            _floating.ApplySettings();
             _floating.Show();
             _floating.Activate();
             Settings.FloatingWindow = true;
@@ -661,21 +666,112 @@ public partial class App : Application
                 Icon = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!) ?? System.Drawing.SystemIcons.Application,
                 Visible = true,
             };
-            var menu = new System.Windows.Forms.ContextMenuStrip();
-            menu.Items.Add("显示主窗口", null, (_, _) => Bridge.ShowMainWindow());
-            menu.Items.Add("显示 / 隐藏悬浮窗", null, (_, _) => ToggleFloatingWindow());
-            menu.Items.Add("暂停 / 继续采集", null, (_, _) => Traffic.TogglePause());
-            menu.Items.Add("关于 NetToolkits", null, (_, _) => ShowAbout());
-            menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
-            menu.Items.Add("退出 NetToolkits", null, (_, _) => Bridge.CloseForReal());
-            _tray.ContextMenuStrip = menu;
-            _tray.DoubleClick += (_, _) => Bridge.ShowMainWindow();
+            // One click on the tray icon opens the mini window; a double click opens the main window.
+            // The single click waits out the double-click interval so the pair does not flicker.
+            _tray.MouseClick += OnTrayMouseClick;
+            _tray.MouseUp += OnTrayMouseUp;
+            _tray.DoubleClick += (_, _) =>
+            {
+                _trayClickTimer?.Stop();
+                Bridge.ShowMainWindow();
+            };
         }
         catch (Exception ex)
         {
             Log("tray init failed: " + ex.Message);
             _tray = null;
         }
+    }
+
+    private System.Windows.Controls.ContextMenu? _trayMenu;
+
+    /// <summary>Right click opens the themed menu, rebuilt each time so its labels match the state.</summary>
+    private void OnTrayMouseUp(object? sender, System.Windows.Forms.MouseEventArgs e)
+    {
+        if (e.Button != System.Windows.Forms.MouseButtons.Right) return;
+        try
+        {
+            _trayMenu = BuildTrayMenu();
+            _trayMenu.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
+            _trayMenu.IsOpen = true;
+        }
+        catch (Exception ex)
+        {
+            Log("tray menu failed: " + ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// Builds the tray menu with the app's own popup styling. The menu is a WPF ContextMenu (not a
+    /// WinForms ContextMenuStrip) so it follows the dark/light theme, corner radius and hover colours.
+    /// </summary>
+    private System.Windows.Controls.ContextMenu BuildTrayMenu()
+    {
+        var menu = new System.Windows.Controls.ContextMenu
+        {
+            Style = (Style)Resources["AppContextMenu"],
+            StaysOpen = false,
+        };
+
+        menu.Items.Add(TrayMenuItem("⤢", "显示主窗口", () => Bridge.ShowMainWindow()));
+        menu.Items.Add(TrayMenuItem("▭", _floating?.IsVisible == true ? "隐藏悬浮窗" : "显示悬浮窗", () => ToggleFloatingWindow()));
+        menu.Items.Add(TrayMenuItem(Traffic.IsPaused ? "▶" : "⏸", Traffic.IsPaused ? "继续采集" : "暂停采集", () => Traffic.TogglePause()));
+        menu.Items.Add(new System.Windows.Controls.Separator { Style = (Style)Resources["AppMenuSeparator"] });
+        menu.Items.Add(TrayMenuItem("ⓘ", "关于 NetToolkits", () => ShowAbout()));
+        menu.Items.Add(new System.Windows.Controls.Separator { Style = (Style)Resources["AppMenuSeparator"] });
+        menu.Items.Add(TrayMenuItem("✕", "退出 NetToolkits", () => Bridge.CloseForReal()));
+        return menu;
+    }
+
+    private System.Windows.Controls.MenuItem TrayMenuItem(string icon, string text, Action action)
+    {
+        var label = new System.Windows.Controls.TextBlock
+        {
+            Text = text,
+            FontFamily = new System.Windows.Media.FontFamily("Microsoft YaHei UI"),
+            FontSize = 12.5,
+            Foreground = (System.Windows.Media.Brush)Resources["TextBrush"],
+        };
+        var glyph = new System.Windows.Controls.TextBlock
+        {
+            Text = icon,
+            Width = 20,
+            FontSize = 12,
+            Margin = new System.Windows.Thickness(0, 0, 8, 0),
+            Foreground = (System.Windows.Media.Brush)Resources["MutedBrush"],
+        };
+        var header = new System.Windows.Controls.StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal };
+        header.Children.Add(glyph);
+        header.Children.Add(label);
+
+        var item = new System.Windows.Controls.MenuItem
+        {
+            Header = header,
+            Style = (Style)Resources["AppMenuItem"],
+        };
+        item.Click += (_, _) => action();
+        return item;
+    }
+
+    private System.Windows.Threading.DispatcherTimer? _trayClickTimer;
+
+    private void OnTrayMouseClick(object? sender, System.Windows.Forms.MouseEventArgs e)
+    {
+        if (e.Button != System.Windows.Forms.MouseButtons.Left) return;
+        if (_trayClickTimer == null)
+        {
+            _trayClickTimer = new System.Windows.Threading.DispatcherTimer
+            {
+                Interval = TimeSpan.FromMilliseconds(System.Windows.Forms.SystemInformation.DoubleClickTime),
+            };
+            _trayClickTimer.Tick += (_, _) =>
+            {
+                _trayClickTimer!.Stop();
+                ToggleFloatingWindow();
+            };
+        }
+        _trayClickTimer.Stop();
+        _trayClickTimer.Start();
     }
 
     /// <summary>Updates the tray tooltip with the current throughput.</summary>

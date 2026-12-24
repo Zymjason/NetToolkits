@@ -38,6 +38,9 @@ public sealed class SampleSnapshot
     /// <summary>0..1 share of the system delta that was attributed to processes.</summary>
     public double Coverage { get; init; } = 1;
 
+    /// <summary>Per-adapter rates (the "NIC mode"): exact, needs no elevation, but not per process.</summary>
+    public IReadOnlyList<AdapterRateView> Adapters { get; init; } = Array.Empty<AdapterRateView>();
+
     public static SampleSnapshot Empty(CollectionMode mode) => new()
     {
         Time = DateTime.Now,
@@ -48,6 +51,13 @@ public sealed class SampleSnapshot
         SessionRx = 0,
         SessionTx = 0,
     };
+}
+
+/// <summary>One network adapter's live throughput.</summary>
+public sealed record AdapterRateView(string Name, long RxRate, long TxRate)
+{
+    public string RxText => "↓" + ByteFormat.Speed(RxRate);
+    public string TxText => "↑" + ByteFormat.Speed(TxRate);
 }
 
 public sealed record ProcessSampleView(
@@ -82,6 +92,13 @@ public sealed class TrafficService : IDisposable
     public long SessionRx { get; private set; }
     public long SessionTx { get; private set; }
     public string EtwState { get; private set; } = "未启用";
+
+    private Dictionary<string, (ulong In, ulong Out)> _lastAdapterCounters = new();
+    private DateTime _lastAdapterSample = DateTime.MinValue;
+    private IReadOnlyList<AdapterRateView> _adapterRates = Array.Empty<AdapterRateView>();
+
+    private List<(int Pid, string Name)> _allProcesses = new();
+    private DateTime _allProcessesAt = DateTime.MinValue;
 
     public event EventHandler<SampleSnapshot>? Sample;
     public event EventHandler<string>? StatusChanged;
@@ -120,10 +137,28 @@ public sealed class TrafficService : IDisposable
     {
         _etw?.Stop();
         _etw = null;
+        ApplyAdapterScope();
         _heuristic = new HeuristicCollector();
         Mode = CollectionMode.Standard;
         EtwState = "标准模式（估算）";
         StatusChanged?.Invoke(this, EtwState);
+    }
+
+    /// <summary>
+    /// Tells the counter layer which adapters to sum. Only the default-route adapter is counted by
+    /// default: Hyper-V / WSL / Docker / VMware switches and VPN TUNs mirror the same packets as the
+    /// physical NIC, which used to make the reported upload/download look 2–3x too high.
+    /// </summary>
+    public static void ApplyAdapterScope()
+    {
+        try
+        {
+            Native.IpHelper.IncludeAllAdapters = !(App.Instance.Settings?.TrafficOnlyDefaultAdapter ?? true);
+        }
+        catch
+        {
+            Native.IpHelper.IncludeAllAdapters = false;
+        }
     }
 
     public void Restart(CollectionMode mode)
@@ -184,6 +219,7 @@ public sealed class TrafficService : IDisposable
     {
         CancellationToken token = _cts.Token;
         var sw = new Stopwatch();
+        var lastSample = DateTime.UtcNow;
         while (!token.IsCancellationRequested)
         {
             sw.Restart();
@@ -191,7 +227,17 @@ public sealed class TrafficService : IDisposable
             {
                 if (!_paused)
                 {
-                    Tick();
+                    // Poll four times a second so short-lived sockets are observed, but only publish
+                    // one sample per second (the UI and the database are rate-based).
+                    if ((DateTime.UtcNow - lastSample).TotalMilliseconds >= 950)
+                    {
+                        lastSample = DateTime.UtcNow;
+                        Tick();
+                    }
+                    else
+                    {
+                        _heuristic?.Observe();
+                    }
                 }
                 else
                 {
@@ -205,7 +251,9 @@ public sealed class TrafficService : IDisposable
                 LastError = ex.Message;
                 StatusChanged?.Invoke(this, ex.Message);
             }
-            int wait = (int)Math.Max(200, 1000 - sw.ElapsedMilliseconds);
+            // 8 observations per second: short-lived sockets (DNS, one-shot API calls) are seen more
+            // often, while the published sample stays at one per second.
+            int wait = Math.Max(30, 125 - (int)sw.ElapsedMilliseconds);
             try { token.WaitHandle.WaitOne(wait); } catch { break; }
         }
     }
@@ -213,6 +261,8 @@ public sealed class TrafficService : IDisposable
     private void Tick()
     {
         DateTime now = DateTime.Now;
+        RefreshAllProcesses(now);
+        UpdateAdapterRates(now);
         Interlocked.Increment(ref _tick);
         try
         {
@@ -222,6 +272,91 @@ public sealed class TrafficService : IDisposable
         catch (Exception ex)
         {
             LastError = "采样失败: " + ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// Refreshes the pid -> exe name list used to show processes that currently have no traffic.
+    /// One toolhelp snapshot every five seconds costs about a millisecond.
+    /// </summary>
+    private void RefreshAllProcesses(DateTime now)
+    {
+        if ((now - _allProcessesAt).TotalSeconds < 5) return;
+        _allProcessesAt = now;
+        try
+        {
+            _allProcesses = Native.ProcessTree.EnumerateProcesses();
+        }
+        catch (Exception ex)
+        {
+            App.Log("netmon: process enumeration failed: " + ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// Appends a 0 B/s row for every process that was not attributed this second, so the list matches
+    /// what the user sees in Task Manager instead of processes popping in and out of existence.
+    /// </summary>
+    private void AddIdleRows(List<ProcessSampleView> views)
+    {
+        if (_allProcesses.Count == 0) return;
+        var present = new HashSet<int>(views.Select(v => v.Pid));
+        foreach (var (pid, name) in _allProcesses)
+        {
+            if (pid <= 4 || pid == Environment.ProcessId) continue;
+            if (!present.Add(pid)) continue;
+            _running.TryGetValue(pid, out var totals);
+            views.Add(new ProcessSampleView(pid, name, string.Empty, totals?.StartTime ?? DateTime.MinValue,
+                0, 0, totals?.Rx ?? 0, totals?.Tx ?? 0, true));
+        }
+
+        // A pathological process count must not turn the list into a thousand-row refresh.
+        const int hardCap = 600;
+        if (views.Count <= hardCap) return;
+        for (int i = views.Count - 1; i >= 0 && views.Count > hardCap; i--)
+        {
+            if (views[i].RxRate + views[i].TxRate <= 0) views.RemoveAt(i);
+        }
+    }
+
+    /// <summary>
+    /// "NIC mode": per-adapter deltas straight from the interface counters. Always available, needs no
+    /// administrator rights and cannot miss a process, because nothing is attributed - which makes it
+    /// the reference the estimated per-process numbers can be checked against.
+    /// </summary>
+    private void UpdateAdapterRates(DateTime now)
+    {
+        try
+        {
+            var adapters = Native.IpHelper.GetAdapters();
+            double seconds = _lastAdapterSample == DateTime.MinValue
+                ? 1
+                : Math.Clamp((now - _lastAdapterSample).TotalSeconds, 0.2, 10);
+
+            var rates = new List<AdapterRateView>();
+            var snapshot = new Dictionary<string, (ulong In, ulong Out)>();
+            foreach (var group in adapters.Where(a => a.Counted).GroupBy(a => a.Name))
+            {
+                ulong inBytes = group.Aggregate(0UL, (sum, a) => sum + a.InBytes);
+                ulong outBytes = group.Aggregate(0UL, (sum, a) => sum + a.OutBytes);
+                snapshot[group.Key] = (inBytes, outBytes);
+
+                long inRate = 0, outRate = 0;
+                if (_lastAdapterCounters.TryGetValue(group.Key, out var previous))
+                {
+                    if (inBytes >= previous.In) inRate = (long)((inBytes - previous.In) / seconds);
+                    if (outBytes >= previous.Out) outRate = (long)((outBytes - previous.Out) / seconds);
+                }
+                rates.Add(new AdapterRateView(group.Key, Math.Max(0, inRate), Math.Max(0, outRate)));
+            }
+
+            _lastAdapterCounters = snapshot;
+            _lastAdapterSample = now;
+            _adapterRates = rates.OrderByDescending(r => r.RxRate + r.TxRate).ToList();
+        }
+        catch (Exception ex)
+        {
+            App.Log("netmon: adapter rates failed: " + ex.Message);
         }
     }
 
@@ -285,6 +420,8 @@ public sealed class TrafficService : IDisposable
         Persist(persisted, now);
         _catalog.Prune(pids);
 
+        if (App.Instance.Settings.ShowIdleProcesses) AddIdleRows(views);
+
         _sessionRates.Enqueue((now, (long)totalRx, (long)totalTx));
         TrimRates(now);
 
@@ -297,6 +434,7 @@ public sealed class TrafficService : IDisposable
             TotalTx = (long)totalTx,
             SessionRx = SessionRx,
             SessionTx = SessionTx,
+            Adapters = _adapterRates,
         };
     }
 
@@ -443,6 +581,8 @@ public sealed class TrafficService : IDisposable
             if (!ProcessExists(pid) && !App.Instance.Settings.DebugMode) _running.TryRemove(pid, out _);
         }
 
+        if (App.Instance.Settings.ShowIdleProcesses) AddIdleRows(views);
+
         SessionRx += (long)totalRx;
         SessionTx += (long)totalTx;
         Persist(persisted, now);
@@ -466,6 +606,7 @@ public sealed class TrafficService : IDisposable
             UnattributedRx = _heuristic?.UnattributedRx ?? 0,
             UnattributedTx = _heuristic?.UnattributedTx ?? 0,
             Coverage = _heuristic?.Coverage ?? 1,
+            Adapters = _adapterRates,
         };
     }
 

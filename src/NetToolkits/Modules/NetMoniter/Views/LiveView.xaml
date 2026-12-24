@@ -7,6 +7,7 @@
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="2*" MinHeight="180"/>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="3*" MinHeight="160"/>
         </Grid.RowDefinitions>
 
@@ -79,7 +80,8 @@
                         </StackPanel>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                        <TextBlock x:Name="ModeBadge" Text="标准模式（估算）" Style="{StaticResource Muted}" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="ModeBadge" Text="标准模式（估算）" Style="{StaticResource Muted}" Margin="0,0,12,0" VerticalAlignment="Center"
+                                   ToolTip="进程数字是估算值；下方的「网卡模式」是网卡累计字节差，精确且不会漏流量。"/>
                         <ComboBox x:Name="WindowCombo" Width="96" SelectedIndex="2" SelectionChanged="OnWindowChanged" FontSize="11.5">
                             <ComboBoxItem Content="1 分钟" Tag="60"/>
                             <ComboBoxItem Content="2 分钟" Tag="120"/>
@@ -92,26 +94,48 @@
             </Grid>
         </Border>
 
+        <!-- NIC mode: exact per-adapter rates, independent of process attribution -->
+        <Border Grid.Row="2" Style="{StaticResource Panel}" Padding="12,7" Margin="0,10,0,0"
+                ToolTip="网卡模式：直接读取每张网卡的累计字节差，不经过任何进程归属，因此不会漏掉流量；代价是只知道网卡总量，不知道属于哪个进程。">
+            <StackPanel Orientation="Horizontal">
+                <TextBlock Text="网卡模式" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                <ItemsControl x:Name="AdapterStrip">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel Orientation="Horizontal"/>
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,18,0">
+                                <TextBlock Text="{Binding Name}" Style="{StaticResource Muted}" VerticalAlignment="Center"/>
+                                <TextBlock Text="{Binding RxText}" Foreground="{StaticResource RxBrush}" FontSize="11.5"
+                                           Margin="7,0,0,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="{Binding TxText}" Foreground="{StaticResource TxBrush}" FontSize="11.5"
+                                           Margin="9,0,0,0" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </Border>
+
         <!-- Process list header -->
-        <Grid Grid.Row="2" Margin="0,16,0,8">
-            <TextBlock Text="进程流量排行" FontSize="14" FontWeight="SemiBold"/>
+        <Grid Grid.Row="3" Margin="0,16,0,8">
+            <TextBlock Text="进程流量排行" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <TextBlock Text="点击表头排序" Style="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,0,10,0"/>
                 <TextBox x:Name="FilterBox" Width="210" Margin="0,0,10,0" TextChanged="OnFilterChanged" Tag="filter"/>
-                <ComboBox x:Name="SortCombo" Width="118" SelectedIndex="0" SelectionChanged="OnSortChanged">
-                    <ComboBoxItem Content="实时速率"/>
-                    <ComboBoxItem Content="会话下载"/>
-                    <ComboBoxItem Content="会话上传"/>
-                    <ComboBoxItem Content="会话合计"/>
-                </ComboBox>
             </StackPanel>
         </Grid>
 
-        <Border Grid.Row="3" Style="{StaticResource Panel}" Padding="0,4,0,0">
+        <Border Grid.Row="4" Style="{StaticResource Panel}" Padding="0,4,0,0">
             <Grid>
-                <DataGrid x:Name="ProcessGrid" SelectedCellsChanged="OnProcessSelected">
+                <DataGrid x:Name="ProcessGrid" SelectedCellsChanged="OnProcessSelected"
+                          CanUserSortColumns="True" Sorting="OnGridSorting">
                     <DataGrid.Columns>
-                        <DataGridTextColumn Header="#" Binding="{Binding Rank}" Width="46"/>
-                        <DataGridTemplateColumn Header="进程" Width="*">
+                        <DataGridTextColumn Header="#" Binding="{Binding Rank}" Width="46" CanUserSort="False"/>
+                        <DataGridTemplateColumn Header="进程" Width="*" SortMemberPath="Name">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
                                     <StackPanel Orientation="Horizontal">
@@ -122,7 +146,7 @@
                                 </DataTemplate>
                             </DataGridTemplateColumn.CellTemplate>
                         </DataGridTemplateColumn>
-                        <DataGridTemplateColumn Header="实时下载" Width="130">
+                        <DataGridTemplateColumn Header="实时下载" Width="130" SortMemberPath="RxRateValue">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
                                     <StackPanel VerticalAlignment="Center">
@@ -134,7 +158,7 @@
                                 </DataTemplate>
                             </DataGridTemplateColumn.CellTemplate>
                         </DataGridTemplateColumn>
-                        <DataGridTemplateColumn Header="实时上传" Width="130">
+                        <DataGridTemplateColumn Header="实时上传" Width="130" SortMemberPath="TxRateValue">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
                                     <StackPanel VerticalAlignment="Center">
@@ -146,10 +170,10 @@
                                 </DataTemplate>
                             </DataGridTemplateColumn.CellTemplate>
                         </DataGridTemplateColumn>
-                        <DataGridTextColumn Header="会话下载" Binding="{Binding SessionRx}" Width="104"/>
-                        <DataGridTextColumn Header="会话上传" Binding="{Binding SessionTx}" Width="104"/>
-                        <DataGridTextColumn Header="会话合计" Binding="{Binding SessionTotal}" Width="104"/>
-                        <DataGridTextColumn Header="路径" Binding="{Binding Path}" Width="260">
+                        <DataGridTextColumn Header="会话下载" Binding="{Binding SessionRx}" Width="104" SortMemberPath="SessionRxValue"/>
+                        <DataGridTextColumn Header="会话上传" Binding="{Binding SessionTx}" Width="104" SortMemberPath="SessionTxValue"/>
+                        <DataGridTextColumn Header="会话合计" Binding="{Binding SessionTotal}" Width="104" SortMemberPath="SessionTotalValue"/>
+                        <DataGridTextColumn Header="路径" Binding="{Binding Path}" Width="260" SortMemberPath="Path">
                             <DataGridTextColumn.ElementStyle>
                                 <Style TargetType="TextBlock">
                                     <Setter Property="Foreground" Value="{StaticResource MutedBrush}"/>

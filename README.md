@@ -1,6 +1,6 @@
 # NetToolkits · 网络工具集
 
-[![Release](https://img.shields.io/badge/release-0.1.4--beta-orange)](#)
+[![Release](https://img.shields.io/badge/release-0.1.5--beta-orange)](#)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-22d3ee)](#)
 [![.NET](https://img.shields.io/badge/.NET-11%20Desktop-512bd4)](#)
 [![License](https://img.shields.io/badge/license-MIT-3ddc97)](LICENSE)
@@ -13,7 +13,7 @@ NetToolkits 是本地运行的 Windows 网络工具集，当前包含三个模�
 | **NetNoder** | 从本机观测节点验证白名单站点与 API 的可达性，给出带证据链的可用性判定，结果可贡献入库 |
 | **NetCapture** | 抓取本机网络会话元数据；显式开启后可通过本地代理解密并查看 HTTPS 请求与响应 |
 
-> 当前版本 **0.1.4-beta**（预发布）。版本号规则见 [docs/VERSIONING.md](docs/VERSIONING.md)：
+> 当前版本 **0.1.5-beta**（预发布）。版本号规则见 [docs/VERSIONING.md](docs/VERSIONING.md)：
 > `a.b.c`，`a` 只在**新增模块**时加一，`b` 在某模块**新增功能**时加一，`c` 为修复优化；`a = 0` 一律带 `-beta`。
 
 ![NetMoniter](docs/images/app-live.jpg)
@@ -22,8 +22,8 @@ NetToolkits 是本地运行的 Windows 网络工具集，当前包含三个模�
 
 | 方式 | 文件 | 说明 |
 | --- | --- | --- |
-| **安装包（推荐）** | `NetToolkits-Setup-0.1.4-beta.exe` | 双击运行，装到 `%LOCALAPPDATA%\Programs\NetToolkits`，创建开始菜单与桌面快捷方式 |
-| 便携包 | `NetToolkits-0.1.4-beta-portable.zip` | 解压到任意目录，双击 `NetToolkits.exe` |
+| **安装包（推荐）** | `NetToolkits-Setup-0.1.5-beta.exe` | 双击安装；**已安装时双击新版安装包即静默覆盖升级，不再逐次询问**。装到 `%LOCALAPPDATA%\Programs\NetToolkits`，写入「应用和功能」卸载项 |
+| 便携包 | `NetToolkits-0.1.5-beta-portable.zip` | 解压到任意目录，双击 `NetToolkits.exe` |
 | 脚本安装 | `install.ps1` | `powershell -ExecutionPolicy Bypass -File install.ps1 -Target "D:\Apps\NetToolkits"` |
 
 运行环境：Windows 10 1809+ / Windows 11（x64）+ [.NET 11 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/11.0/runtime)。
@@ -83,7 +83,7 @@ dotnet build src/NetToolkits/NetToolkits.csproj
 powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 
-产物在 `artifacts/`：`NetToolkits-Setup-0.1.4-beta.exe`、`NetToolkits-0.1.4-beta-portable.zip`、`SHA256SUMS.txt`。
+产物在 `artifacts/`：`NetToolkits-Setup-0.1.5-beta.exe`、`NetToolkits-0.1.5-beta-portable.zip`、`SHA256SUMS.txt`。
 有 Inno Setup 6 时用其生成安装包，否则使用仓库自带的 C# 自解压安装器（同样产出单个 exe）。
 
 ## 目录结构

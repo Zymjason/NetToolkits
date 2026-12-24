@@ -21,6 +21,13 @@ public sealed class SettingsStore
     public bool DebugMode { get; set; }
         public bool AlwaysOnTop { get; set; }
         public bool FloatingWindow { get; set; }
+        /// <summary>What the tray mini window shows (all optional so the user can keep it minimal).</summary>
+        public bool FloatingShowDown { get; set; } = true;
+        public bool FloatingShowUp { get; set; } = true;
+        public bool FloatingShowToday { get; set; } = true;
+        public bool FloatingShowAlerts { get; set; } = true;
+        public bool FloatingShowTopProcess { get; set; }
+        public bool FloatingTopmost { get; set; } = true;
         public double FloatingLeft { get; set; } = -1;
         public double FloatingTop { get; set; } = -1;
         public string EulaAcceptedVersion { get; set; } = "";
@@ -48,6 +55,10 @@ public sealed class SettingsStore
         public int CaptureProxyPort { get; set; } = 8899;
         /// <summary>Append every decrypted exchange to a JSONL session file under the data directory.</summary>
         public bool CaptureAutoRecord { get; set; }
+        /// <summary>Count only the default-route adapter so virtual switches do not double the rate.</summary>
+        public bool TrafficOnlyDefaultAdapter { get; set; } = true;
+        /// <summary>List every running process in live monitoring, even while it has no traffic.</summary>
+        public bool ShowIdleProcesses { get; set; } = true;
         /// <summary>Bookkeeping so the previous proxy settings can be restored after a crash.</summary>
         public bool SystemProxyOwned { get; set; }
         public string SystemProxyEndpoint { get; set; } = "";
@@ -154,6 +165,42 @@ public sealed class SettingsStore
         set { _model.FloatingWindow = value; Save(); }
     }
 
+    public bool FloatingShowDown
+    {
+        get => _model.FloatingShowDown;
+        set { _model.FloatingShowDown = value; Save(); }
+    }
+
+    public bool FloatingShowUp
+    {
+        get => _model.FloatingShowUp;
+        set { _model.FloatingShowUp = value; Save(); }
+    }
+
+    public bool FloatingShowToday
+    {
+        get => _model.FloatingShowToday;
+        set { _model.FloatingShowToday = value; Save(); }
+    }
+
+    public bool FloatingShowAlerts
+    {
+        get => _model.FloatingShowAlerts;
+        set { _model.FloatingShowAlerts = value; Save(); }
+    }
+
+    public bool FloatingShowTopProcess
+    {
+        get => _model.FloatingShowTopProcess;
+        set { _model.FloatingShowTopProcess = value; Save(); }
+    }
+
+    public bool FloatingTopmost
+    {
+        get => _model.FloatingTopmost;
+        set { _model.FloatingTopmost = value; Save(); }
+    }
+
     public double FloatingLeft
     {
         get => _model.FloatingLeft;
@@ -202,6 +249,8 @@ public sealed class SettingsStore
     public bool TakeSystemProxy { get => _model.TakeSystemProxy; set { _model.TakeSystemProxy = value; Save(); } }
     public int CaptureProxyPort { get => _model.CaptureProxyPort; set { _model.CaptureProxyPort = Math.Clamp(value, 1025, 65535); Save(); } }
     public bool CaptureAutoRecord { get => _model.CaptureAutoRecord; set { _model.CaptureAutoRecord = value; Save(); } }
+    public bool TrafficOnlyDefaultAdapter { get => _model.TrafficOnlyDefaultAdapter; set { _model.TrafficOnlyDefaultAdapter = value; Save(); } }
+    public bool ShowIdleProcesses { get => _model.ShowIdleProcesses; set { _model.ShowIdleProcesses = value; Save(); } }
     public bool SystemProxyOwned { get => _model.SystemProxyOwned; set { _model.SystemProxyOwned = value; Save(); } }
     public string SystemProxyEndpoint { get => _model.SystemProxyEndpoint; set { _model.SystemProxyEndpoint = value; Save(); } }
     public string SystemProxyBackup { get => _model.SystemProxyBackup; set { _model.SystemProxyBackup = value; Save(); } }

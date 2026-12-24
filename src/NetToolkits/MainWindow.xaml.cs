@@ -37,8 +37,8 @@ public partial class MainWindow : Window
         Loaded += OnLoaded;
         StateChanged += OnStateChanged;
         Closing += OnClosing;
-        Activated += (_, _) => UpdateModeCard();
         PreviewKeyDown += OnPreviewKeyDown;
+        Activated += (_, _) => UpdateStatusCard();
     }
 
     public Modules.NetMoniter.Views.LiveView LivePanelControl => LivePanel;
@@ -61,6 +61,7 @@ public partial class MainWindow : Window
 
         ApplyChromeColors();
         UpdateToolbarState();
+        UpdateStatusCard();
         Topmost = App.Instance.Settings.AlwaysOnTop;
 
         LivePanel.Bind(App.Instance.Traffic);
@@ -75,7 +76,6 @@ public partial class MainWindow : Window
         App.Instance.Traffic.StatusChanged += OnStatus;
         ThemeManager.ThemeChanged += (_, _) => ApplyChromeColors();
 
-        UpdateModeCard();
         StatsPanel.RefreshAll();
         FooterText.Text = "数据目录：" + App.Instance.Settings.Root;
         Anim.FadeIn(PageHost);
@@ -129,7 +129,8 @@ public partial class MainWindow : Window
             LivePanel.Apply(snapshot);
             if (++_tick % 2 == 0)
             {
-                App.Instance.UpdateTrayText($"NetToolkits  ↓{ByteFormat.Speed(snapshot.TotalRx)}  ↑{ByteFormat.Speed(snapshot.TotalTx)}");
+                    App.Instance.UpdateTrayText($"NetToolkits  ↓{ByteFormat.Speed(snapshot.TotalRx + snapshot.UnattributedRx)}  " +
+                                                $"↑{ByteFormat.Speed(snapshot.TotalTx + snapshot.UnattributedTx)}");
             }
         });
     }
@@ -139,32 +140,18 @@ public partial class MainWindow : Window
         Dispatcher.BeginInvoke(() =>
         {
             FooterText.Text = message;
-            UpdateModeCard();
+            UpdateStatusCard();
         });
     }
 
-    private void UpdateModeCard()
+    /// <summary>Refreshes the footer status (mode + pause state); the mode picker now lives in Settings.</summary>
+    private void UpdateStatusCard()
     {
         var traffic = App.Instance.Traffic;
-        bool admin = Elevation.IsAdministrator();
-        if (traffic.Mode == CollectionMode.Enhanced)
-        {
-            ModeTitle.Text = "增强模式 · ETW";
-            ModeTitle.Foreground = (Brush)FindResource("TxBrush");
-            ModeDetail.Text = "内核网络跟踪运行中，字节数精确到进程。";
-            ElevateButton.Visibility = Visibility.Collapsed;
-            StatusText.Text = traffic.IsPaused ? "已暂停" : "增强采集";
-        }
-        else
-        {
-            ModeTitle.Text = "标准模式";
-            ModeTitle.Foreground = (Brush)FindResource("AccentBrush");
-            ModeDetail.Text = admin
-                ? "已在管理员权限下运行；点击下方按钮启用 ETW 精确采集。"
-                : "按进程估算流量，无需管理员权限。升级为增强模式可获得精确字节数。";
-            ElevateButton.Visibility = Visibility.Visible;
-            StatusText.Text = traffic.IsPaused ? "已暂停" : "采集中";
-        }
+        // The mode picker lives in Settings now; the shell only shows the current state.
+        StatusText.Text = traffic.IsPaused
+            ? "已暂停"
+            : traffic.Mode == CollectionMode.Enhanced ? "增强采集" : "采集中";
         StatusDot.Fill = (Brush)FindResource(traffic.IsPaused ? "AccentBrush" : "TxBrush");
         PauseButton.Content = traffic.IsPaused ? "继续" : "暂停";
     }
@@ -174,7 +161,7 @@ public partial class MainWindow : Window
         Show();
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Activate();
-        UpdateModeCard();
+        UpdateStatusCard();
     }
 
     internal void CloseForReal()
@@ -182,8 +169,6 @@ public partial class MainWindow : Window
         _reallyClosing = true;
         Close();
     }
-
-    private void OnElevateClick(object sender, RoutedEventArgs e) => RestartWithMode(CollectionMode.Enhanced);
 
     private void RestartWithMode(CollectionMode mode)
     {
@@ -208,14 +193,14 @@ public partial class MainWindow : Window
 
         App.Instance.Settings.StartElevated = mode == CollectionMode.Enhanced && Elevation.IsAdministrator();
         App.Instance.Traffic.Restart(mode);
-        UpdateModeCard();
         FooterText.Text = mode == CollectionMode.Enhanced ? "已切换到增强模式（ETW 精确统计）" : "已切换到标准模式";
+        UpdateStatusCard();
     }
 
     private void OnPauseClick(object sender, RoutedEventArgs e)
     {
         App.Instance.Traffic.TogglePause();
-        UpdateModeCard();
+        UpdateStatusCard();
     }
 
     // ---------- window chrome ----------
@@ -354,7 +339,7 @@ public partial class MainWindow : Window
         if (MoniterNav == null) return;
         // These handlers also fire while the XAML tree is still being built, before later fields
         // exist. Bail out early so a half-constructed window never swallows navigation.
-        if (PageHost == null || LivePanel == null || ModeCard == null || NoderNav == null || CaptureNav == null || ModuleLabel == null)
+        if (PageHost == null || LivePanel == null || NoderNav == null || CaptureNav == null || ModuleLabel == null)
         {
             return;
         }
@@ -364,7 +349,6 @@ public partial class MainWindow : Window
         MoniterNav.Visibility = moniter ? Visibility.Visible : Visibility.Collapsed;
         NoderNav.Visibility = noder ? Visibility.Visible : Visibility.Collapsed;
         CaptureNav.Visibility = (!moniter && !noder) ? Visibility.Visible : Visibility.Collapsed;
-        ModeCard.Visibility = moniter ? Visibility.Visible : Visibility.Collapsed;
         ModuleLabel.Text = moniter ? "NetMoniter · 流量监控" : noder ? "NetNoder · 服务可用性" : "NetCapture · 抓包分析";
 
         App.Instance.ShowModule(moniter ? "moniter" : noder ? "noder" : "capture");
@@ -444,7 +428,6 @@ public partial class MainWindow : Window
         CollapseButton.Content = collapsed ? "▶" : "◀ 收起侧栏";
         CollapseButton.ToolTip = collapsed ? "展开侧栏 (Ctrl+B)" : "收起侧栏 (Ctrl+B)";
         ModuleLabel.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
-        ModeCard.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
 
         foreach (var button in new[] { NavLive, NavStats, NavReports, NavAlerts, NavSettings, NavAbout,
                      NavNoderCheck, NavNoderReports, NavCaptureLive, NavCaptureHttps })

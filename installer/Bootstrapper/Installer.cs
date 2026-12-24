@@ -4,6 +4,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Text;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 // Self-extracting installer wrapper.
 //
@@ -32,12 +33,22 @@ internal static class SetupHost
     private static int Main(string[] args)
     {
         bool silent = Array.IndexOf(args, "--silent") >= 0;
+        bool uninstall = Array.IndexOf(args, "--uninstall") >= 0;
         string log = Path.Combine(Path.GetTempPath(), "nettoolkits-setup.log");
         try
         {
             File.WriteAllText(log, "host start " + DateTime.Now + Environment.NewLine);
             string self = Assembly.LocationOfExecutable();
             File.AppendAllText(log, "self=" + self + Environment.NewLine);
+
+            var install = DetectInstall();
+            File.AppendAllText(log,
+                $"existing install: found={install.Found} dir={install.Directory} version={install.Version}{Environment.NewLine}");
+
+            if (uninstall)
+            {
+                return RunUninstall(install, silent, log);
+            }
 
             var (offset, length, version) = ReadTrailer(self);
             File.AppendAllText(log, $"trailer offset={offset} length={length} version={version}{Environment.NewLine}");
@@ -61,11 +72,15 @@ internal static class SetupHost
             string package = Directory.GetFiles(unpacked, "*.zip")[0];
             if (!File.Exists(script)) { File.AppendAllText(log, "install.ps1 missing"); return 3; }
 
-            if (!silent)
+            // Double-clicking the setup package over an existing installation updates it in place:
+            // no question, no "installed" popup, no EULA detour. A first-time install still asks once.
+            bool isUpdate = install.Found;
+            if (!silent && !isUpdate)
             {
                 var proceed = MessageBox.Show(
                     "NetToolkits " + version + "\n\n即将安装到 %LOCALAPPDATA%\\Programs\\NetToolkits。\n" +
-                    "需要 .NET 11 Desktop Runtime；卸载不会删除流量历史。\n\n继续安装？",
+                    "需要 .NET 11 Desktop Runtime；卸载不会删除流量历史。\n" +
+                    "以后双击新的安装包即可静默覆盖更新。\n\n继续安装？",
                     "NetToolkits 安装程序", MessageBoxButtons.OKCancel, MessageBoxIcon.Information);
                 if (proceed != DialogResult.OK) { Directory.Delete(work, true); return 1; }
             }
@@ -85,7 +100,12 @@ internal static class SetupHost
             {
                 start.ArgumentList.Add(argument);
             }
-            if (silent) start.ArgumentList.Add("-DisableAutoStart");
+            if (isUpdate)
+            {
+                start.ArgumentList.Add("-Update");
+                start.ArgumentList.Add("-Quiet");
+            }
+            if (silent && !isUpdate) start.ArgumentList.Add("-DisableAutoStart");
             using var process = Process.Start(start)!;
             string stdout = process.StandardOutput.ReadToEnd();
             string stderr = process.StandardError.ReadToEnd();
@@ -94,7 +114,7 @@ internal static class SetupHost
 
             try { Directory.Delete(work, recursive: true); } catch { }
 
-            if (!silent)
+            if (!silent && !isUpdate)
             {
                 if (process.ExitCode == 0)
                 {
@@ -114,6 +134,64 @@ internal static class SetupHost
             try { File.AppendAllText(log, "EXCEPTION " + ex + Environment.NewLine); } catch { }
             if (!silent) MessageBox.Show("安装失败：\n" + ex.Message + "\n\n日志：" + log, "NetToolkits 安装程序",
                 MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return 1;
+        }
+    }
+
+    /// <summary>Finds an existing installation through the uninstall registry key, then the default folder.</summary>
+    private static InstallInfo DetectInstall()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(InstallLocator.UninstallKey, false);
+            if (key != null)
+            {
+                string? dir = key.GetValue("InstallLocation") as string;
+                string? version = key.GetValue("DisplayVersion") as string;
+                if (!string.IsNullOrWhiteSpace(dir) && File.Exists(Path.Combine(dir!, "NetToolkits.exe")))
+                    return new InstallInfo(true, dir!, version ?? "");
+            }
+        }
+        catch
+        {
+            // Fall through to the default location.
+        }
+        string fallback = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Programs", "NetToolkits");
+        if (File.Exists(Path.Combine(fallback, "NetToolkits.exe"))) return new InstallInfo(true, fallback, "");
+        return new InstallInfo(false, "", "");
+    }
+
+    /// <summary>Runs the standalone uninstaller that install.ps1 places next to NetToolkits.exe.</summary>
+    private static int RunUninstall(InstallInfo install, bool silent, string log)
+    {
+        try
+        {
+            if (!install.Found)
+            {
+                if (!silent)
+                    MessageBox.Show("没有找到已安装的 NetToolkits。", "NetToolkits 卸载",
+                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return 0;
+            }
+            string uninstaller = Path.Combine(install.Directory, "uninstall.ps1");
+            if (!File.Exists(uninstaller))
+            {
+                File.AppendAllText(log, "uninstall.ps1 missing in " + install.Directory + Environment.NewLine);
+                return 3;
+            }
+            var start = new ProcessStartInfo("powershell.exe") { UseShellExecute = false, CreateNoWindow = silent };
+            foreach (var argument in new[] { "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", uninstaller })
+                start.ArgumentList.Add(argument);
+            if (silent) start.ArgumentList.Add("-Quiet");
+            using var process = Process.Start(start)!;
+            process.WaitForExit();
+            File.AppendAllText(log, "uninstall exit=" + process.ExitCode + Environment.NewLine);
+            return process.ExitCode;
+        }
+        catch (Exception ex)
+        {
+            File.AppendAllText(log, "uninstall EXCEPTION " + ex + Environment.NewLine);
             return 1;
         }
     }
@@ -166,4 +244,11 @@ internal static class SetupHost
 internal static class Assembly
 {
     public static string LocationOfExecutable() => Environment.ProcessPath ?? string.Empty;
+}
+
+internal readonly record struct InstallInfo(bool Found, string Directory, string Version);
+
+internal static class InstallLocator
+{
+    public const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\NetToolkits";
 }

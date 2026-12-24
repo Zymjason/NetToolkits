@@ -31,8 +31,27 @@ internal sealed unsafe class EtwNetworkCollector : IDisposable
     private const uint KERNEL_LOGGER_NETWORK = 0x00000001;
     private const uint KERNEL_LOGGER_TCPIP = 0x00000004;
 
-    private const ushort EVENT_TYPE_SEND = 10;
-    private const ushort EVENT_TYPE_RECV = 11;
+    // Microsoft-Windows-Kernel-Network, the same provider Task Manager uses for its per-process
+    // network column. Handling only 10/11 (IPv4 TCP) used to hide every IPv6 and UDP talker, which
+    // is why Task Manager showed traffic for processes that stayed at 0 B/s here.
+    private const ushort TcpSendV4 = 10;
+    private const ushort TcpRecvV4 = 11;
+    private const ushort TcpSendV6 = 26;
+    private const ushort TcpRecvV6 = 27;
+    private const ushort UdpSendV4 = 42;
+    private const ushort UdpRecvV4 = 43;
+    private const ushort UdpSendV6 = 58;
+    private const ushort UdpRecvV6 = 59;
+
+    private static bool IsTrafficEvent(ushort id) =>
+        id is TcpSendV4 or TcpRecvV4 or TcpSendV6 or TcpRecvV6
+            or UdpSendV4 or UdpRecvV4 or UdpSendV6 or UdpRecvV6;
+
+    private static bool IsReceive(ushort id) =>
+        id is TcpRecvV4 or TcpRecvV6 or UdpRecvV4 or UdpRecvV6;
+
+    /// <summary>Only TCP events feed the per-port table used to move proxy traffic to its client.</summary>
+    private static bool IsTcpEvent(ushort id) => id is TcpSendV4 or TcpRecvV4 or TcpSendV6 or TcpRecvV6;
 
     private const int ERROR_ALREADY_EXISTS = 183;
     private const int ERROR_ACCESS_DENIED = 5;
@@ -409,44 +428,21 @@ internal sealed unsafe class EtwNetworkCollector : IDisposable
     {
         try
         {
-            int pid;
-            long size;
-            int sport = 0, dport = 0;
-            if (len >= 56)
-            {
-                pid = Marshal.ReadInt32(data, 8);
-                size = Marshal.ReadInt64(data, 12);
-                dport = IpHelper.PortFromNetwork(Marshal.ReadInt32(data, 24));
-                sport = IpHelper.PortFromNetwork(Marshal.ReadInt32(data, 28));
-            }
-            else if (len >= 32)
-            {
-                size = (uint)Marshal.ReadInt32(data, 0);
-                pid = Marshal.ReadInt32(data, 24);
-                dport = IpHelper.PortFromNetwork(Marshal.ReadInt32(data, 8));
-                sport = IpHelper.PortFromNetwork(Marshal.ReadInt32(data, 12));
-            }
-            else
-            {
-                return;
-            }
-
-            if (pid <= 0 || size <= 0) return;
-            if (size > 512L * 1024 * 1024) return;
+            if (!TryReadPayload(data, len, out int pid, out long size, out int sport, out int dport)) return;
 
             Interlocked.Increment(ref _events);
             lock (_lock)
             {
-                var dict = id == EVENT_TYPE_RECV ? _rx : _tx;
+                var dict = IsReceive(id) ? _rx : _tx;
                 dict.TryGetValue(pid, out long current);
                 dict[pid] = current + size;
 
-                int localPort = id == EVENT_TYPE_RECV ? dport : sport;
-                int remotePort = id == EVENT_TYPE_RECV ? sport : dport;
-                if (localPort > 0 && remotePort > 0)
+                int localPort = IsReceive(id) ? dport : sport;
+                int remotePort = IsReceive(id) ? sport : dport;
+                if (IsTcpEvent(id) && localPort > 0 && remotePort > 0)
                 {
                     var conn = (pid, localPort);
-                    var connDict = id == EVENT_TYPE_RECV ? _connRx : _connTx;
+                    var connDict = IsReceive(id) ? _connRx : _connTx;
                     connDict.TryGetValue(conn, out long connCurrent);
                     connDict[conn] = connCurrent + size;
                 }
@@ -457,6 +453,52 @@ internal sealed unsafe class EtwNetworkCollector : IDisposable
             App.Log("ETW payload parse failed: " + ex.Message);
         }
     }
+
+    /// <summary>
+    /// Reads pid/size/ports from a Microsoft-Windows-Kernel-Network payload. Two layouts exist (the
+    /// manifest one starts after a FILETIME, the legacy MOF one puts the size first); both are checked
+    /// for plausibility so an unknown template can never inject a bogus pid or a huge byte count.
+    /// </summary>
+    private static bool TryReadPayload(IntPtr data, int len, out int pid, out long size, out int sport, out int dport)
+    {
+        pid = 0;
+        size = 0;
+        sport = 0;
+        dport = 0;
+
+        if (len >= 56)
+        {
+            int candidatePid = Marshal.ReadInt32(data, 8);
+            long candidateSize = Marshal.ReadInt64(data, 12);
+            if (Plausible(candidatePid, candidateSize))
+            {
+                pid = candidatePid;
+                size = candidateSize;
+                dport = IpHelper.PortFromNetwork(Marshal.ReadInt32(data, 24));
+                sport = IpHelper.PortFromNetwork(Marshal.ReadInt32(data, 28));
+                return true;
+            }
+        }
+
+        if (len >= 32)
+        {
+            long candidateSize = (uint)Marshal.ReadInt32(data, 0);
+            int candidatePid = Marshal.ReadInt32(data, 24);
+            if (Plausible(candidatePid, candidateSize))
+            {
+                pid = candidatePid;
+                size = candidateSize;
+                dport = IpHelper.PortFromNetwork(Marshal.ReadInt32(data, 8));
+                sport = IpHelper.PortFromNetwork(Marshal.ReadInt32(data, 12));
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool Plausible(int pid, long size) =>
+        pid > 0 && pid < 1_000_000 && size > 0 && size <= 512L * 1024 * 1024;
     /// <summary>
     /// Per-buffer callback. In buffer mode we walk the TP_POOL events ourselves; every offset is
     /// computed explicitly so no managed struct layout can be wrong.
@@ -487,7 +529,7 @@ internal sealed unsafe class EtwNetworkCollector : IDisposable
                 int blockSize = (int)(int)BitConverter.ToUInt32(ReadAt(data, offset, 4), 0);
                 int type = (int)(int)BitConverter.ToUInt16(ReadAt(data, offset + 10, 2), 0);
                 if (blockSize < 12 || offset + blockSize > filled) break;
-                if (type == EVENT_TYPE_SEND || type == EVENT_TYPE_RECV)
+                if (IsTrafficEvent((ushort)type))
                 {
                     // Payload follows the EVENT_TRACE header; skip the WMI MOF header (variable).
                     OnEventFromData((ushort)type, data + offset + 12, blockSize - 12);
@@ -513,52 +555,27 @@ internal sealed unsafe class EtwNetworkCollector : IDisposable
         {
             EVENT_RECORD record = *(EVENT_RECORD*)recordPtr;
             ushort id = record.EventHeader.EventDescriptorId;
-            if (id != EVENT_TYPE_SEND && id != EVENT_TYPE_RECV) return;
-            int len = record.UserDataLength;
-            int pid;
-            ulong size;
-            int sport = 0, dport = 0;
-            if (len >= 56)
-            {
-                // FILETIME(8) + PID(4) + size(8) + daddr(4) + saddr(4) + dport(2) + sport(2)
-                pid = Marshal.ReadInt32(record.UserData, 8);
-                size = (ulong)Marshal.ReadInt64(record.UserData, 12);
-                dport = IpHelper.PortFromNetwork(Marshal.ReadInt32(record.UserData, 24));
-                sport = IpHelper.PortFromNetwork(Marshal.ReadInt32(record.UserData, 28));
-            }
-            else if (len >= 32)
-            {
-                // Legacy layout: size(4) + daddr/saddr/ports(12) + PID(4) at offset 24
-                size = (uint)Marshal.ReadInt32(record.UserData, 0);
-                pid = Marshal.ReadInt32(record.UserData, 24);
-                dport = IpHelper.PortFromNetwork(Marshal.ReadInt32(record.UserData, 8));
-                sport = IpHelper.PortFromNetwork(Marshal.ReadInt32(record.UserData, 12));
-            }
-            else
-            {
-                return;
-            }
-
-            if (pid <= 0 || size == 0) return;
-            if (size > 512UL * 1024 * 1024) return;
+            if (!IsTrafficEvent(id)) return;
+            if (!TryReadPayload(record.UserData, record.UserDataLength, out int pid, out long size,
+                    out int sport, out int dport)) return;
 
             Interlocked.Increment(ref _events);
             lock (_lock)
             {
-                var dict = id == EVENT_TYPE_RECV ? _rx : _tx;
+                var dict = IsReceive(id) ? _rx : _tx;
                 dict.TryGetValue(pid, out long current);
-                dict[pid] = current + (long)size;
+                dict[pid] = current + size;
 
                 // Connection level counters let us move traffic of local proxy helpers back to the
                 // application that actually connected to them.
-                int localPort = id == EVENT_TYPE_RECV ? dport : sport;
-                int remotePort = id == EVENT_TYPE_RECV ? sport : dport;
-                if (localPort > 0 && remotePort > 0)
+                int localPort = IsReceive(id) ? dport : sport;
+                int remotePort = IsReceive(id) ? sport : dport;
+                if (IsTcpEvent(id) && localPort > 0 && remotePort > 0)
                 {
                     var conn = (pid, localPort);
-                    var connDict = id == EVENT_TYPE_RECV ? _connRx : _connTx;
+                    var connDict = IsReceive(id) ? _connRx : _connTx;
                     connDict.TryGetValue(conn, out long connCurrent);
-                    connDict[conn] = connCurrent + (long)size;
+                    connDict[conn] = connCurrent + size;
                 }
             }
         }
@@ -708,3 +725,4 @@ internal sealed unsafe class EtwNetworkCollector : IDisposable
 
     public void Dispose() => Stop();
 }
+

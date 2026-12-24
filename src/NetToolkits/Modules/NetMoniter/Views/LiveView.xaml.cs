@@ -21,35 +21,74 @@ using OpenFileDialog = Microsoft.Win32.OpenFileDialog;
 using SaveFileDialogWin = Microsoft.Win32.SaveFileDialog;
 namespace NetToolkits.Modules.NetMoniter.Views;
 
-public sealed class ProcessRow
+public sealed class ProcessRow : System.ComponentModel.INotifyPropertyChanged
 {
-    public required int Pid { get; init; }
-    public required string Name { get; init; }
-    public required string Path { get; init; }
-    public int Rank { get; set; }
+    private string _name = "";
+    private string _path = "";
+    private int _rank;
+    private double _rxRate;
+    private double _txRate;
+    private long _sessionRx;
+    private long _sessionTx;
+    private double _rxBar;
+    private double _txBar;
+
+    public int Pid { get; init; }
+    public string Name { get => _name; private set { _name = value; Raise(nameof(Name)); } }
+    public string Path { get => _path; private set { _path = value; Raise(nameof(Path)); } }
     public string PidText => $"PID {Pid}";
-    public double RxRateValue { get; init; }
-    public double TxRateValue { get; init; }
-    public long SessionRxValue { get; init; }
-    public long SessionTxValue { get; init; }
-    public string RxRate => ByteFormat.Speed(RxRateValue);
-    public string TxRate => ByteFormat.Speed(TxRateValue);
-    public string SessionRx => ByteFormat.Format(SessionRxValue);
-    public string SessionTx => ByteFormat.Format(SessionTxValue);
-    public string SessionTotal => ByteFormat.Format(SessionRxValue + SessionTxValue);
-    public double RxBar { get; set; }
-    public double TxBar { get; set; }
-    public bool IsActive => RxRateValue + TxRateValue > 0;
+    public int Rank { get => _rank; set { _rank = value; Raise(nameof(Rank)); } }
+    public double RxRateValue => _rxRate;
+    public double TxRateValue => _txRate;
+    public long SessionRxValue => _sessionRx;
+    public long SessionTxValue => _sessionTx;
+    public string RxRate => ByteFormat.Speed(_rxRate);
+    public string TxRate => ByteFormat.Speed(_txRate);
+    public string SessionRx => ByteFormat.Format(_sessionRx);
+    public string SessionTx => ByteFormat.Format(_sessionTx);
+    public string SessionTotal => ByteFormat.Format(_sessionRx + _sessionTx);
+    public long SessionTotalValue => _sessionRx + _sessionTx;
+    public double RxBar { get => _rxBar; set { _rxBar = value; Raise(nameof(RxBar)); } }
+    public double TxBar { get => _txBar; set { _txBar = value; Raise(nameof(TxBar)); } }
+    public bool IsActive => _rxRate + _txRate > 0;
+
+    /// <summary>Updates a recycled row in place so the grid does not allocate hundreds of objects a second.</summary>
+    public void Update(ProcessSampleView sample, double rxRate, double txRate)
+    {
+        Name = sample.Name;
+        Path = sample.Path;
+        _rxRate = rxRate;
+        _txRate = txRate;
+        _sessionRx = sample.SessionRx;
+        _sessionTx = sample.SessionTx;
+        Raise(nameof(RxRate));
+        Raise(nameof(TxRate));
+        Raise(nameof(RxRateValue));
+        Raise(nameof(TxRateValue));
+        Raise(nameof(SessionRx));
+        Raise(nameof(SessionTx));
+        Raise(nameof(SessionRxValue));
+        Raise(nameof(SessionTxValue));
+        Raise(nameof(SessionTotal));
+        Raise(nameof(IsActive));
+    }
+
+    public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+
+    private void Raise(string name) => PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(name));
 }
 
 public partial class LiveView : UserControl
 {
     private readonly ObservableCollection<ProcessRow> _rows = new();
+    private readonly Dictionary<int, ProcessRow> _rowPool = new();
     private readonly RateHistory _history = new(600);
     private TrafficService? _traffic;
     private SampleSnapshot? _last;
     private string _filter = string.Empty;
-    private int _sort = 0;
+    private string _sortMember = "RxRateValue";
+    private System.ComponentModel.ListSortDirection _sortDirection = System.ComponentModel.ListSortDirection.Descending;
+    private readonly Dictionary<int, (double Rx, double Tx, DateTime At)> _smoothed = new();
     private DateTime _lastCardsUpdate = DateTime.MinValue;
 
     public LiveView()
@@ -80,9 +119,32 @@ public partial class LiveView : UserControl
         RebuildRows();
     }
 
-    private void OnSortChanged(object sender, SelectionChangedEventArgs e)
+    /// <summary>Header clicks sort the live list; the same column toggles ascending/descending.</summary>
+    private void OnGridSorting(object sender, DataGridSortingEventArgs e)
     {
-        _sort = Math.Max(0, SortCombo?.SelectedIndex ?? 0);
+        e.Handled = true;
+        string path = e.Column?.SortMemberPath ?? string.Empty;
+        if (string.IsNullOrEmpty(path)) return;
+
+        if (string.Equals(_sortMember, path, StringComparison.Ordinal))
+        {
+            _sortDirection = _sortDirection == System.ComponentModel.ListSortDirection.Ascending
+                ? System.ComponentModel.ListSortDirection.Descending
+                : System.ComponentModel.ListSortDirection.Ascending;
+        }
+        else
+        {
+            _sortMember = path;
+            // Text columns read naturally ascending; byte counters are most useful biggest-first.
+            _sortDirection = path is "Name" or "Path" ? System.ComponentModel.ListSortDirection.Ascending : System.ComponentModel.ListSortDirection.Descending;
+        }
+
+        foreach (var column in ProcessGrid.Columns)
+        {
+            column.SortDirection = string.Equals(column.SortMemberPath, _sortMember, StringComparison.Ordinal)
+                ? _sortDirection
+                : null;
+        }
         RebuildRows();
     }
 
@@ -106,10 +168,15 @@ public partial class LiveView : UserControl
     private void ApplyCore(SampleSnapshot snapshot)
     {
         _last = snapshot;
-        _history.Add(snapshot.Time, snapshot.TotalRx, snapshot.TotalTx);
+        // Cards and chart show the full interface volume (attributed + unattributed), so they stay
+        // consistent with the "NIC mode" line instead of dropping sub-threshold chatter to zero.
+        long totalRx = snapshot.TotalRx + snapshot.UnattributedRx;
+        long totalTx = snapshot.TotalTx + snapshot.UnattributedTx;
+        _history.Add(snapshot.Time, totalRx, totalTx);
         var points = _history.Points.Select(p => (p.Time, p.Rx, p.Tx)).ToList();
         if (LiveChart != null) LiveChart.Points = points;
         if (ModeBadge != null) ModeBadge.Text = snapshot.Mode == CollectionMode.Enhanced ? "增强模式（ETW 精确）" : "标准模式（估算）";
+        if (AdapterStrip != null) AdapterStrip.ItemsSource = snapshot.Adapters;
 
         if ((snapshot.Time - _lastCardsUpdate).TotalMilliseconds >= 500)
         {
@@ -122,8 +189,8 @@ public partial class LiveView : UserControl
 
     private void UpdateCards(SampleSnapshot snapshot)
     {
-        if (TotalDown != null) TotalDown.Text = ByteFormat.Speed(snapshot.TotalRx);
-        if (TotalUp != null) TotalUp.Text = ByteFormat.Speed(snapshot.TotalTx);
+        if (TotalDown != null) TotalDown.Text = ByteFormat.Speed(snapshot.TotalRx + snapshot.UnattributedRx);
+        if (TotalUp != null) TotalUp.Text = ByteFormat.Speed(snapshot.TotalTx + snapshot.UnattributedTx);
         if (TotalDownTotal != null) TotalDownTotal.Text = $"本次会话 {ByteFormat.Format(snapshot.SessionRx)}";
         if (TotalUpTotal != null) TotalUpTotal.Text = $"本次会话 {ByteFormat.Format(snapshot.SessionTx)}";
         long session = snapshot.SessionRx + snapshot.SessionTx;
@@ -169,36 +236,96 @@ public partial class LiveView : UserControl
                                        || p.Pid.ToString().Contains(_filter));
         }
 
-        source = _sort switch
+        var rows = new List<ProcessRow>();
+        var now = DateTime.Now;
+        foreach (var sample in source)
         {
-            1 => source.OrderByDescending(p => p.SessionRx),
-            2 => source.OrderByDescending(p => p.SessionTx),
-            3 => source.OrderByDescending(p => p.SessionRx + p.SessionTx),
-            _ => source.OrderByDescending(p => p.RxRate + p.TxRate).ThenByDescending(p => p.SessionRx + p.SessionTx),
-        };
+            if (!_rowPool.TryGetValue(sample.Pid, out var row))
+            {
+                row = new ProcessRow { Pid = sample.Pid };
+                _rowPool[sample.Pid] = row;
+            }
+            var (rx, tx) = Smooth(sample.Pid, sample.RxRate, sample.TxRate, now);
+            row.Update(sample, rx, tx);
+            rows.Add(row);
+        }
 
-        var list = source.ToList();
+        SortRows(rows);
+
         double peak = 1;
-        foreach (var p in list) peak = Math.Max(peak, Math.Max(p.RxRate, p.TxRate));
+        foreach (var row in rows) peak = Math.Max(peak, Math.Max(row.RxRateValue, row.TxRateValue));
 
         _rows.Clear();
         int rank = 1;
-        foreach (var p in list)
+        foreach (var row in rows)
         {
-            _rows.Add(new ProcessRow
-            {
-                Pid = p.Pid,
-                Name = p.Name,
-                Path = p.Path,
-                Rank = rank++,
-                RxRateValue = p.RxRate,
-                TxRateValue = p.TxRate,
-                SessionRxValue = p.SessionRx,
-                SessionTxValue = p.SessionTx,
-                RxBar = Math.Max(0, Math.Min(100, p.RxRate / peak * 100)),
-                TxBar = Math.Max(0, Math.Min(100, p.TxRate / peak * 100)),
-            });
+            row.Rank = rank++;
+            row.RxBar = Math.Max(0, Math.Min(100, row.RxRateValue / peak * 100));
+            row.TxBar = Math.Max(0, Math.Min(100, row.TxRateValue / peak * 100));
+            _rows.Add(row);
         }
+
+        // Forget rows that left the process table so the pools cannot grow without bound.
+        if (_rowPool.Count > 1200)
+        {
+            var active = new HashSet<int>(rows.Select(r => r.Pid));
+            foreach (int pid in _rowPool.Keys.Where(pid => !active.Contains(pid)).ToList())
+                _rowPool.Remove(pid);
+        }
+        if (_smoothed.Count > 1200) _smoothed.Clear();
         if (EmptyHint != null) EmptyHint.Visibility = _rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
+
+    /// <summary>
+    /// Rate smoothing for display only. A single quiet second used to drop every row back to 0 B/s,
+    /// which looked like the numbers were broken; now a row glides down over a few seconds instead.
+    /// The stored session totals still come straight from the sampler.
+    /// </summary>
+    private (double Rx, double Tx) Smooth(int pid, double rx, double tx, DateTime now)
+    {
+        if (_smoothed.TryGetValue(pid, out var previous))
+        {
+            if (rx + tx > 0)
+            {
+                rx = rx * 0.65 + previous.Rx * 0.35;
+                tx = tx * 0.65 + previous.Tx * 0.35;
+            }
+            else if ((now - previous.At).TotalSeconds <= 3)
+            {
+                rx = previous.Rx * 0.55;
+                tx = previous.Tx * 0.55;
+                if (rx + tx < 1) rx = tx = 0;
+            }
+        }
+        _smoothed[pid] = (rx, tx, now);
+        return (rx, tx);
+    }
+
+    /// <summary>Applies the header-click sort (column + direction) to the recycled row objects.</summary>
+    private void SortRows(List<ProcessRow> rows)
+    {
+        bool ascending = _sortDirection == System.ComponentModel.ListSortDirection.Ascending;
+        Func<ProcessRow, object> key = _sortMember switch
+        {
+            "Name" => row => row.Name,
+            "Path" => row => row.Path,
+            "TxRateValue" => row => row.TxRateValue,
+            "SessionRxValue" => row => row.SessionRxValue,
+            "SessionTxValue" => row => row.SessionTxValue,
+            "SessionTotalValue" => row => row.SessionTotalValue,
+            _ => row => row.RxRateValue,
+        };
+
+        rows.Sort((left, right) =>
+        {
+            object a = key(left);
+            object b = key(right);
+            int compare = a is string sa && b is string sb
+                ? StringComparer.CurrentCultureIgnoreCase.Compare(sa, sb)
+                : Comparer<object>.Default.Compare(a, b);
+            if (compare == 0) compare = left.SessionTotalValue.CompareTo(right.SessionTotalValue);
+            return ascending ? compare : -compare;
+        });
+    }
 }
+

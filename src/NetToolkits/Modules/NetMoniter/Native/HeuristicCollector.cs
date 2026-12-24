@@ -29,7 +29,7 @@ namespace NetToolkits.Modules.NetMoniter.Native;
 internal sealed class HeuristicCollector
 {
     private const double DecayPerSecond = 0.75;   // how fast an idle socket loses its vote
-    private const double NoiseFloorBytes = 8192;  // below this a system delta is treated as noise
+    private const double NoiseFloorBytes = 4096;  // below this a system delta is not worth splitting
     private const int Established = 1;
     private const int SynSent = 2;
     private const int SynReceived = 3;
@@ -83,30 +83,26 @@ internal sealed class HeuristicCollector
             // Counters below the noise floor are background chatter (ARP, keepalives, DNS retries);
             // splitting them across hundreds of sockets is what produced the phantom rates.
             DecayScores(elapsed);
-            UnattributedRx = 0;
-            UnattributedTx = 0;
+            // Report them as unattributed instead of dropping them: the totals stay honest and the
+            // coverage figure tells the user why no process was credited.
+            UnattributedRx = dIn;
+            UnattributedTx = dOut;
+            Coverage = 0;
             return result;
         }
 
-        var sockets = new List<(int pid, ushort local, ushort remote, double score)>();
+        List<(int pid, ushort local, ushort remote, double score)> sockets;
         try
         {
-            var rows = IpHelper.GetTcpOwnerRows();
-            var warm = BuildScores(rows, now, elapsed);
-            sockets.AddRange(warm);
-
-            // UDP has no connection state; a UDP socket that is bound and alive gets a floor vote,
-            // weighted well below any established TCP socket.
-            foreach (int pid in IpHelper.GetUdpOwners())
-            {
-                if (pid is 0 or 4 || pid == Environment.ProcessId) continue;
-                sockets.Add((pid, 0, 0, 0.15));
-            }
+            sockets = BuildScores(now, elapsed);
         }
         catch
         {
             return result;
         }
+
+        // Sockets that appeared and vanished between two samples (DNS, one-shot API calls, QUIC
+        // bursts) still leave a recent observation behind, so they get a share instead of vanishing.
 
         double total = sockets.Sum(s => s.score);
         if (total <= 0)
@@ -152,14 +148,49 @@ internal sealed class HeuristicCollector
         return result;
     }
 
-    /// <summary>Decays and refreshes the per-socket activity scores, then returns them.</summary>
-    private List<(int pid, ushort local, ushort remote, double score)> BuildScores(
-        List<(int pid, int state, int localPort, int remotePort)> rows, DateTime now, double elapsed)
+    /// <summary>
+    /// Cheap between-sample refresh: keeps the socket activity table current so connections that only
+    /// live for a few hundred milliseconds are still credited when the next second is distributed.
+    /// </summary>
+    public void Observe()
+    {
+        try
+        {
+            TouchSockets(DateTime.UtcNow, 0.25);
+        }
+        catch
+        {
+            // A failing snapshot must never break sampling.
+        }
+    }
+
+    /// <summary>Decays and refreshes the per-socket activity scores, then returns the warm sockets.</summary>
+    private List<(int pid, ushort local, ushort remote, double score)> BuildScores(DateTime now, double elapsed)
     {
         DecayScores(elapsed);
-        var alive = new HashSet<(int pid, ushort local, ushort remote)>();
+        TouchSockets(now, elapsed);
 
-        foreach (var row in rows)
+        // Keep sockets seen in the last couple of seconds: a short flow that already closed is still
+        // the best explanation for the bytes that just arrived.
+        var recent = _seen
+            .Where(pair => (now - pair.Value).TotalSeconds <= 2.5)
+            .Select(pair => (pair.Key.pid, pair.Key.local, pair.Key.remote,
+                Math.Max(0, _score.GetValueOrDefault(pair.Key))))
+            .Where(socket => socket.Item4 > 0)
+            .ToList();
+
+        // Drop sockets that vanished for a while so the table cannot grow forever.
+        foreach (var key in _seen.Keys.Where(k => (now - _seen[k]).TotalSeconds > 120).ToList())
+        {
+            _seen.Remove(key);
+            _score.Remove(key);
+        }
+        return recent;
+    }
+
+    private void TouchSockets(DateTime now, double weightSeconds)
+    {
+        foreach (var row in IpHelper.GetTcpOwnerRows())
         {
             if (row.pid is 0 or 4 || row.pid == Environment.ProcessId) continue;
             int weight = row.state switch
@@ -173,22 +204,20 @@ internal sealed class HeuristicCollector
             if (weight == 0) continue;
 
             var key = (row.pid, (ushort)row.localPort, (ushort)row.remotePort);
-            alive.Add(key);
-            _score[key] = _score.GetValueOrDefault(key) + weight * (elapsed / 1.0);
+            _score[key] = _score.GetValueOrDefault(key) + weight * weightSeconds;
             _seen[key] = now;
         }
 
-        // Drop sockets that vanished for a while so the table cannot grow forever.
-        foreach (var key in _seen.Keys.Where(k => !alive.Contains(k) && (now - _seen[k]).TotalSeconds > 120).ToList())
+        // UDP has no connection state, so each bound socket gets a vote (a client that speaks UDP
+        // only - music, voice, games - used to be lost behind a browser's dozens of TCP sockets).
+        foreach (var (pid, sockets) in IpHelper.GetUdpOwnerCounts())
         {
-            _seen.Remove(key);
-            _score.Remove(key);
+            if (pid is 0 or 4 || pid == Environment.ProcessId) continue;
+            var key = (pid, (ushort)0, (ushort)0);
+            double weight = Math.Min(3.5, 1.5 + 0.4 * (sockets - 1));
+            _score[key] = _score.GetValueOrDefault(key) + weight * weightSeconds;
+            _seen[key] = now;
         }
-
-        return alive
-            .Select(key => (key.pid, key.local, key.remote, Math.Max(0, _score.GetValueOrDefault(key))))
-            .Where(s => s.Item4 > 0)
-            .ToList();
     }
 
     private void DecayScores(double elapsed)

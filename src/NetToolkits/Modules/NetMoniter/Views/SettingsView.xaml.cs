@@ -42,6 +42,14 @@ public partial class SettingsView : UserControl
             CertPromptBox.IsChecked = value.CertPromptEnabled;
             CapturePortBox.Text = value.CaptureProxyPort.ToString();
             AutoRecordBox.IsChecked = value.CaptureAutoRecord;
+            TrafficScopeBox.IsChecked = value.TrafficOnlyDefaultAdapter;
+            ShowIdleBox.IsChecked = value.ShowIdleProcesses;
+            FloatingDownBox.IsChecked = value.FloatingShowDown;
+            FloatingUpBox.IsChecked = value.FloatingShowUp;
+            FloatingTodayBox.IsChecked = value.FloatingShowToday;
+            FloatingAlertsBox.IsChecked = value.FloatingShowAlerts;
+            FloatingTopBox.IsChecked = value.FloatingShowTopProcess;
+            FloatingTopmostBox.IsChecked = value.FloatingTopmost;
             AnimationsBox.IsChecked = value.EnableAnimations;
             var mode = NetToolkits.Services.ThemeManager.Mode;
             ThemeDark.IsChecked = mode == NetToolkits.Services.ThemeMode.Dark;
@@ -57,6 +65,9 @@ public partial class SettingsView : UserControl
             }
             RefreshTokenState();
             RefreshCertState();
+            RefreshAdapterDiagnostics();
+            RefreshInstallInfo();
+            RefreshWfpStatus();
             DataPathText.Text = "数据目录：" + value.Root + "\n数据库文件：" + value.DatabasePath + "\n当前权限：" + (Elevation.IsAdministrator() ? "管理员" : "普通用户");
             _syncing = false;
             SyncModeRadios();
@@ -365,6 +376,148 @@ public partial class SettingsView : UserControl
         catch (Exception ex)
         {
             MessageBox.Show("打开记录目录失败：" + ex.Message, "NetToolkits", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    // ---------------- traffic accounting scope ----------------
+
+    // ---------------- tray mini window ----------------
+
+    private void OnFloatingContentChanged(object sender, RoutedEventArgs e)
+    {
+        if (_syncing || _settings == null) return;
+        _settings.FloatingShowDown = FloatingDownBox.IsChecked == true;
+        _settings.FloatingShowUp = FloatingUpBox.IsChecked == true;
+        _settings.FloatingShowToday = FloatingTodayBox.IsChecked == true;
+        _settings.FloatingShowAlerts = FloatingAlertsBox.IsChecked == true;
+        _settings.FloatingShowTopProcess = FloatingTopBox.IsChecked == true;
+        _settings.FloatingTopmost = FloatingTopmostBox.IsChecked == true;
+        App.Instance.Floating?.ApplySettings();
+    }
+
+    private void OnPreviewFloating(object sender, RoutedEventArgs e) => App.Instance.ToggleFloatingWindow(forceShow: true);
+
+    // ---------------- install / uninstall ----------------
+
+    private const string AppUninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\NetToolkits";
+
+    private void RefreshInstallInfo()
+    {
+        try
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(AppUninstallKey, false);
+            string? location = key?.GetValue("InstallLocation") as string;
+            string? version = key?.GetValue("DisplayVersion") as string;
+            if (key == null || string.IsNullOrWhiteSpace(location))
+            {
+                InstallInfoText.Text = "当前不是通过安装包安装的（便携版），没有卸载项；直接删除程序目录即可。";
+                return;
+            }
+            InstallInfoText.Text = $"已安装：{location}\n版本：{(string.IsNullOrWhiteSpace(version) ? "未知" : version)}";
+        }
+        catch (Exception ex)
+        {
+            InstallInfoText.Text = "读取安装信息失败：" + ex.Message;
+        }
+    }
+
+    private void OnOpenInstallFolder(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(AppUninstallKey, false);
+            string? location = key?.GetValue("InstallLocation") as string;
+            if (string.IsNullOrWhiteSpace(location) || !System.IO.Directory.Exists(location))
+                location = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "Programs", "NetToolkits");
+            if (System.IO.Directory.Exists(location))
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(location) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show("打开安装目录失败：" + ex.Message, "NetToolkits", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void OnUninstallClick(object sender, RoutedEventArgs e)
+    {
+        string? uninstall;
+        try
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(AppUninstallKey, false);
+            uninstall = key?.GetValue("UninstallString") as string;
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show("读取卸载信息失败：" + ex.Message, "NetToolkits", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(uninstall))
+        {
+            MessageBox.Show("没有找到卸载项（可能是便携版）。直接删除程序目录即可。", "NetToolkits",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        if (MessageBox.Show("将卸载 NetToolkits 并关闭当前程序。\n\n流量历史（%LOCALAPPDATA%\\NetToolkits）会保留。是否继续？",
+                "卸载 NetToolkits", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", "/c " + uninstall)
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            });
+            System.Windows.Application.Current.Shutdown();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show("启动卸载程序失败：" + ex.Message, "NetToolkits", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void OnTrafficScopeChanged(object sender, RoutedEventArgs e)
+    {
+        if (_syncing || _settings == null) return;
+        _settings.TrafficOnlyDefaultAdapter = TrafficScopeBox.IsChecked == true;
+        NetToolkits.Modules.NetMoniter.Services.TrafficService.ApplyAdapterScope();
+        RefreshAdapterDiagnostics();
+    }
+
+    private void OnShowIdleChanged(object sender, RoutedEventArgs e)
+    {
+        if (_syncing || _settings == null) return;
+        _settings.ShowIdleProcesses = ShowIdleBox.IsChecked == true;
+    }
+
+    private void OnRefreshAdapters(object sender, RoutedEventArgs e) => RefreshAdapterDiagnostics();
+
+    /// <summary>Reports whether WFP is reachable and why it is (not) used for byte counting.</summary>
+    private void RefreshWfpStatus()
+    {
+        try
+        {
+            var result = NetToolkits.Modules.NetMoniter.Native.WfpProbe.Probe();
+            WfpStatus.Text = "流量来源：" + (result.Available ? "ETW + WFP 诊断" : "内核网络 ETW") +
+                             "　·　" + result.Message;
+        }
+        catch (Exception ex)
+        {
+            WfpStatus.Text = "WFP 探测失败：" + ex.Message;
+        }
+    }
+
+    /// <summary>Shows exactly which NICs are summed, so an inflated rate can be traced to one adapter.</summary>
+    private void RefreshAdapterDiagnostics()
+    {
+        try
+        {
+            NetToolkits.Modules.NetMoniter.Services.TrafficService.ApplyAdapterScope();
+            AdapterDiag.Text = NetToolkits.Modules.NetMoniter.Native.IpHelper.DescribeAdapters();
+        }
+        catch (Exception ex)
+        {
+            AdapterDiag.Text = "读取网卡读数失败：" + ex.Message;
         }
     }
 
