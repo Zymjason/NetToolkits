@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using NetToolkits.Modules.NetMoniter.Native;
@@ -38,6 +39,9 @@ public partial class SettingsView : UserControl
             TrayBox.IsChecked = value.MinimizeToTray;
             AutoStartBox.IsChecked = value.AutoStart;
             DebugModeBox.IsChecked = value.DebugMode;
+            CertPromptBox.IsChecked = value.CertPromptEnabled;
+            CapturePortBox.Text = value.CaptureProxyPort.ToString();
+            AutoRecordBox.IsChecked = value.CaptureAutoRecord;
             AnimationsBox.IsChecked = value.EnableAnimations;
             var mode = NetToolkits.Services.ThemeManager.Mode;
             ThemeDark.IsChecked = mode == NetToolkits.Services.ThemeMode.Dark;
@@ -153,64 +157,215 @@ public partial class SettingsView : UserControl
 
     // ---------------- certificate authority (HTTPS decryption) ----------------
 
-    private void RefreshCertState()
+    /// <summary>One immutable read of the local CA so the UI never blocks on the certificate store.</summary>
+    private sealed record CertSnapshot(bool Ok, bool Installed, string CommonName, string Thumbprint,
+        DateTime NotBefore, DateTime NotAfter, string CerPath, string Error);
+
+    private bool _certBusy;
+
+    private async void RefreshCertState() => await RefreshCertStateAsync();
+
+    /// <summary>
+    /// Creates the CA on first use and reports whether it already sits in the current user's trusted
+    /// root. Everything that can block (key container, certutil, store I/O) runs off the UI thread.
+    /// </summary>
+    private async Task<CertSnapshot> RefreshCertStateAsync()
     {
-        try
+        var ca = App.Instance.CertificateAuthority;
+        _certBusy = true;
+        CertInstallButton.IsEnabled = false;
+        CertRemoveButton.IsEnabled = false;
+        CertStatePill.Background = Brush("PillWarnBrush");
+        CertStateTitle.Foreground = Brush("MutedBrush");
+        CertStateTitle.Text = "正在检测证书状态…";
+        CertStatus.Text = "首次使用时会自动生成根证书，无需手动创建";
+
+        var snapshot = await Task.Run(() =>
         {
-            var ca = App.Instance.CertificateAuthority;
-            if (!ca.Exists)
+            try
             {
-                CertStatus.Text = "尚未生成根证书";
-                return;
+                var root = ca.EnsureCreated();
+                bool installed = ca.IsInstalledTrusted();
+                return new CertSnapshot(true, installed, ca.CommonName, root.Thumbprint,
+                    root.NotBefore, root.NotAfter, ca.CertificatePath, string.Empty);
             }
-            CertStatus.Text = ca.IsInstalledTrusted()
-                ? $"根证书已安装（有效期至 {ca.NotAfter:yyyy-MM-dd}），用完请卸下"
-                : "根证书已生成，尚未安装到受信任根";
-        }
-        catch
+            catch (Exception ex)
+            {
+                return new CertSnapshot(false, false, string.Empty, string.Empty,
+                    DateTime.MinValue, DateTime.MinValue, string.Empty, ex.Message);
+            }
+        });
+
+        _certBusy = false;
+        if (snapshot.Ok && snapshot.Installed)
         {
-            CertStatus.Text = "证书状态未知";
+            CertStatePill.Background = Brush("PillOkBrush");
+            CertStateTitle.Foreground = Brush("TxBrush");
+            CertStateTitle.Text = "证书已安装 · HTTPS 可以被解密";
+            CertStatus.Text =
+                $"名称：{snapshot.CommonName}\n有效期：{snapshot.NotBefore:yyyy-MM-dd} ~ {snapshot.NotAfter:yyyy-MM-dd}\n" +
+                $"指纹：{snapshot.Thumbprint}\n证书文件：{snapshot.CerPath}（只含公钥）";
+            CertInstallButton.Visibility = Visibility.Collapsed;
+            CertRemoveButton.Visibility = Visibility.Visible;
+            CertRemoveButton.IsEnabled = true;
         }
+        else if (snapshot.Ok)
+        {
+            CertStatePill.Background = Brush("PillWarnBrush");
+            CertStateTitle.Foreground = Brush("DangerBrush");
+            CertStateTitle.Text = "证书未安装 · 现在还不能解密 HTTPS";
+            CertStatus.Text =
+                $"点「一键安装证书」写入当前用户的受信任根，无需管理员权限。\n名称：{snapshot.CommonName}　" +
+                $"有效期至：{snapshot.NotAfter:yyyy-MM-dd}\n证书文件：{snapshot.CerPath}";
+            CertInstallButton.Visibility = Visibility.Visible;
+            CertInstallButton.IsEnabled = !_certBusy;
+            CertRemoveButton.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            CertStatePill.Background = Brush("PillDangerBrush");
+            CertStateTitle.Foreground = Brush("DangerBrush");
+            CertStateTitle.Text = "证书状态异常";
+            CertStatus.Text = "读取本地根证书失败：" + snapshot.Error +
+                              "\n可点「重置证书」重新生成；若仍失败，请用「打开证书文件夹」手动导入 .cer。";
+            CertInstallButton.Visibility = Visibility.Visible;
+            CertInstallButton.IsEnabled = true;
+            CertRemoveButton.Visibility = Visibility.Collapsed;
+        }
+        return snapshot;
     }
 
-    private void OnCreateCertificate(object sender, RoutedEventArgs e)
-    {
-        try
-        {
-            var ca = App.Instance.CertificateAuthority;
-            ca.EnsureCreated();
-            RefreshCertState();
-            CertStatus.Text += " · 文件：" + ca.CertificatePath;
-        }
-        catch (Exception ex)
-        {
-            CertStatus.Text = "生成失败：" + ex.Message;
-        }
-    }
+    /// <summary>Looks a themed brush up defensively: a missing key must not crash the settings page.</summary>
+    private System.Windows.Media.Brush Brush(string key) =>
+        TryFindResource(key) as System.Windows.Media.Brush ?? System.Windows.Media.Brushes.Gray;
 
-    private void OnInstallCertificate(object sender, RoutedEventArgs e)
+    private async void OnInstallCertificate(object sender, RoutedEventArgs e)
     {
         if (MessageBox.Show(
-                "安装后本机受信任的根证书会包含 NetToolkits 的本地 CA，任何持有其私钥的程序理论上都能解密本机 HTTPS。\n\n确定要安装吗？",
-                "安装根证书", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+                "安装后本机「当前用户的受信任根证书」会包含 NetToolkits 的本地 CA，任何能读取其私钥的程序理论上都可解密本机 HTTPS。\n\n" +
+                "建议只在自有设备上临时使用，分析完点「卸下证书」即可完全撤销。\n\n确定现在安装吗？",
+                "一键安装根证书", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+        if (_certBusy) return;
 
+        _certBusy = true;
+        CertInstallButton.IsEnabled = false;
+        CertStateTitle.Text = "正在安装证书…";
+        CertStatus.Text = "调用 certutil 写入当前用户的受信任根，通常一秒内完成，不会弹出 UAC。";
         try
         {
-            bool ok = App.Instance.CertificateAuthority.InstallTrusted();
-            RefreshCertState();
-            CertStatus.Text = ok ? "已加入当前用户的受信任根证书" : "安装未完成，可点「打开证书文件夹」后手动导入";
+            var result = await Task.Run(() => App.Instance.CertificateAuthority.InstallTrusted());
+            await RefreshCertStateAsync();
+            CertStatus.Text += result.Success
+                ? $"\n\n安装成功（{result.Method}）：{result.Detail}"
+                : $"\n\n安装失败（{result.Method}）：{result.Detail}";
+            if (!result.Success)
+            {
+                MessageBox.Show("自动安装没有完成：\n" + result.Detail +
+                                "\n\n可点「打开证书文件夹」，双击 .cer 后选择「受信任的根证书颁发机构」手动导入。",
+                    "安装证书失败", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
         }
         catch (Exception ex)
         {
-            CertStatus.Text = "安装失败：" + ex.Message;
+            CertStateTitle.Text = "安装失败";
+            CertStatus.Text = "安装证书时出错：" + ex.Message;
+        }
+        finally
+        {
+            _certBusy = false;
+            CertInstallButton.IsEnabled = CertInstallButton.Visibility == Visibility.Visible;
         }
     }
 
-    private void OnRemoveCertificate(object sender, RoutedEventArgs e)
+    private async void OnRemoveCertificate(object sender, RoutedEventArgs e)
     {
-        bool ok = App.Instance.CertificateAuthority.RemoveTrusted();
-        RefreshCertState();
-        CertStatus.Text = ok ? "已从受信任根证书中移除" : "移除未完成，可在 certmgr.msc 中手动删除";
+        if (MessageBox.Show("确定把 NetToolkits 的根证书从「当前用户的受信任根」中移除吗？\n\n移除后经本地代理的 HTTPS 会重新出现证书告警。",
+                "卸下根证书", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        if (_certBusy) return;
+
+        _certBusy = true;
+        CertRemoveButton.IsEnabled = false;
+        try
+        {
+            var result = await Task.Run(() => App.Instance.CertificateAuthority.RemoveTrusted());
+            await RefreshCertStateAsync();
+            CertStatus.Text += result.Success
+                ? $"\n\n已卸下（{result.Method}）：{result.Detail}"
+                : $"\n\n卸下未完成（{result.Method}）：{result.Detail}";
+        }
+        catch (Exception ex)
+        {
+            CertStatus.Text = "卸下证书时出错：" + ex.Message;
+        }
+        finally
+        {
+            _certBusy = false;
+            CertRemoveButton.IsEnabled = CertRemoveButton.Visibility == Visibility.Visible;
+        }
+    }
+
+    private async void OnResetCertificate(object sender, RoutedEventArgs e)
+    {
+        if (MessageBox.Show("重置会丢弃当前根证书并重新生成一张新的：已安装的旧证书需要卸下并重新安装，旧证书签发的域名证书也会全部失效。\n\n仅在证书损坏或怀疑私钥泄露时使用。继续吗？",
+                "重置根证书", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+        if (_certBusy) return;
+
+        _certBusy = true;
+        try
+        {
+            await Task.Run(() => App.Instance.CertificateAuthority.Reset());
+            await RefreshCertStateAsync();
+            CertStatus.Text += "\n\n已生成新的根证书，请重新点「一键安装证书」。";
+        }
+        catch (Exception ex)
+        {
+            CertStatus.Text = "重置证书失败：" + ex.Message;
+        }
+        finally
+        {
+            _certBusy = false;
+        }
+    }
+
+    private void OnCertPromptChanged(object sender, RoutedEventArgs e)
+    {
+        if (_syncing || _settings == null) return;
+        _settings.CertPromptEnabled = CertPromptBox.IsChecked == true;
+    }
+
+    // ---------------- NetCapture port & recording ----------------
+
+    private void OnCapturePortChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_syncing || _settings == null) return;
+        if (int.TryParse(CapturePortBox.Text, out int port) && port >= 1025 && port <= 65535)
+        {
+            _settings.CaptureProxyPort = port;
+            CapturePortHint.Text = "已保存：" + port + "，下次启动代理时生效";
+        }
+        else
+        {
+            CapturePortHint.Text = "端口需在 1025–65535 之间，当前输入未被保存";
+        }
+    }
+
+    private void OnAutoRecordChanged(object sender, RoutedEventArgs e)
+    {
+        if (_syncing || _settings == null) return;
+        _settings.CaptureAutoRecord = AutoRecordBox.IsChecked == true;
+    }
+
+    private void OnOpenRecordFolder(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            string dir = NetToolkits.Services.NetCapture.CaptureStore.SessionsDirectory(App.Instance.Settings.Root);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(dir) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show("打开记录目录失败：" + ex.Message, "NetToolkits", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
 
     private void OnOpenCertificateFolder(object sender, RoutedEventArgs e)

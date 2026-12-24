@@ -40,6 +40,18 @@ public sealed class SettingsStore
         public int PcdnWindowMinutes { get; set; } = 10;
         public double PcdnRatio { get; set; } = 5.0;
         public bool PcdnNightRule { get; set; } = true;
+        /// <summary>Ask to install the capture root the first time the local proxy starts.</summary>
+        public bool CertPromptEnabled { get; set; } = true;
+        /// <summary>Point the WinINET (browser) proxy at the local inspection proxy while it runs.</summary>
+        public bool TakeSystemProxy { get; set; } = true;
+        /// <summary>Preferred loopback port for the local inspection proxy.</summary>
+        public int CaptureProxyPort { get; set; } = 8899;
+        /// <summary>Append every decrypted exchange to a JSONL session file under the data directory.</summary>
+        public bool CaptureAutoRecord { get; set; }
+        /// <summary>Bookkeeping so the previous proxy settings can be restored after a crash.</summary>
+        public bool SystemProxyOwned { get; set; }
+        public string SystemProxyEndpoint { get; set; } = "";
+        public string SystemProxyBackup { get; set; } = "";
         public List<string> AlertIgnored { get; set; } = new();
     }
 
@@ -186,6 +198,13 @@ public sealed class SettingsStore
     public int PcdnWindowMinutes { get => _model.PcdnWindowMinutes; set { _model.PcdnWindowMinutes = Math.Clamp(value, 1, 120); Save(); } }
     public double PcdnRatio { get => _model.PcdnRatio; set { _model.PcdnRatio = Math.Clamp(value, 1, 100); Save(); } }
     public bool PcdnNightRule { get => _model.PcdnNightRule; set { _model.PcdnNightRule = value; Save(); } }
+    public bool CertPromptEnabled { get => _model.CertPromptEnabled; set { _model.CertPromptEnabled = value; Save(); } }
+    public bool TakeSystemProxy { get => _model.TakeSystemProxy; set { _model.TakeSystemProxy = value; Save(); } }
+    public int CaptureProxyPort { get => _model.CaptureProxyPort; set { _model.CaptureProxyPort = Math.Clamp(value, 1025, 65535); Save(); } }
+    public bool CaptureAutoRecord { get => _model.CaptureAutoRecord; set { _model.CaptureAutoRecord = value; Save(); } }
+    public bool SystemProxyOwned { get => _model.SystemProxyOwned; set { _model.SystemProxyOwned = value; Save(); } }
+    public string SystemProxyEndpoint { get => _model.SystemProxyEndpoint; set { _model.SystemProxyEndpoint = value; Save(); } }
+    public string SystemProxyBackup { get => _model.SystemProxyBackup; set { _model.SystemProxyBackup = value; Save(); } }
     public List<string> AlertIgnored { get => _model.AlertIgnored; set { _model.AlertIgnored = value; Save(); } }
 
     private void Load()

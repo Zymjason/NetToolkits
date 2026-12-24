@@ -67,13 +67,52 @@
                 <StackPanel>
                     <TextBlock Text="证书与 HTTPS 解密" FontSize="15" FontWeight="SemiBold"/>
                     <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,6,0,0"
-                               Text="解密 HTTPS 需要把本机生成的根证书加入「受信任的根证书颁发机构」。这会降低本机的传输安全性，请仅在你自己的设备上临时使用，并在不再需要时点「卸下根证书」。证书只包含公钥，私钥保存在本机数据目录。"/>
-                    <TextBlock x:Name="CertStatus" Style="{StaticResource Muted}" Margin="0,10,0,0" Text="尚未生成根证书"/>
+                               Text="解密 HTTPS 只需一次点击：把本机自动生成的根证书装入「当前用户的受信任根证书」。不需要管理员权限，也不会打开证书管理器。装好后本机的 HTTPS 对本程序不再保密，请仅在自有设备上临时使用，用完点「卸下证书」即可完全撤销。"/>
+                    <Border x:Name="CertStatePill" CornerRadius="8" Padding="12,10" Margin="0,12,0,0" Background="{DynamicResource PillWarnBrush}">
+                        <StackPanel>
+                            <TextBlock x:Name="CertStateTitle" FontWeight="SemiBold" FontSize="13"
+                                       Foreground="{DynamicResource DangerBrush}" Text="正在检测证书状态…"/>
+                            <TextBlock x:Name="CertStatus" Style="{StaticResource Muted}" TextWrapping="Wrap"
+                                       Margin="0,4,0,0" Text="首次使用时根证书会自动生成，无需手动创建"/>
+                        </StackPanel>
+                    </Border>
                     <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
-                        <Button Content="生成根证书" Style="{StaticResource FlatButton}" Padding="14,7" Margin="0,0,8,0" Click="OnCreateCertificate"/>
-                        <Button Content="安装到受信任根" Style="{StaticResource PrimaryButton}" Padding="14,7" Margin="0,0,8,0" Click="OnInstallCertificate"/>
-                        <Button Content="卸下根证书" Style="{StaticResource FlatButton}" Padding="14,7" Margin="0,0,8,0" Click="OnRemoveCertificate"/>
-                        <Button Content="打开证书文件夹" Style="{StaticResource FlatButton}" Padding="14,7" Click="OnOpenCertificateFolder"/>
+                        <Button x:Name="CertInstallButton" Content="一键安装证书" Style="{StaticResource PrimaryButton}"
+                                Padding="16,7" Margin="0,0,8,0" Click="OnInstallCertificate"/>
+                        <Button x:Name="CertRemoveButton" Content="卸下证书" Style="{StaticResource FlatButton}"
+                                Padding="14,7" Margin="0,0,8,0" Click="OnRemoveCertificate"/>
+                        <Button Content="打开证书文件夹" Style="{StaticResource FlatButton}" Padding="14,7" Margin="0,0,8,0"
+                                Click="OnOpenCertificateFolder" ToolTip="仅在自动安装失败时需要用这里的 .cer 手动导入"/>
+                        <Button Content="重置证书" Style="{StaticResource FlatButton}" Padding="14,7"
+                                Click="OnResetCertificate" ToolTip="丢弃当前证书并重新生成，旧证书需要重新安装"/>
+                    </StackPanel>
+                    <CheckBox x:Name="CertPromptBox" Margin="0,12,0,0" Checked="OnCertPromptChanged" Unchecked="OnCertPromptChanged"
+                              Content="启动本地代理时自动检查证书，未安装则提示"/>
+                </StackPanel>
+            </Border>
+
+            <!-- NetCapture proxy port and recording -->
+            <Border Style="{StaticResource Card}" Padding="20,18" Margin="0,14,0,0">
+                <StackPanel>
+                    <TextBlock Text="抓包与记录" FontSize="15" FontWeight="SemiBold"/>
+                    <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,6,0,0"
+                               Text="本地解密代理的默认端口，以及是否把解包结果自动追加到会话日志。日志按天存放在数据目录的 capture/sessions 下，可在抓包页「载入回放」里重演。"/>
+                    <Grid Margin="0,12,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="默认端口" VerticalAlignment="Center" Margin="0,0,8,0" Style="{StaticResource Muted}"/>
+                        <TextBox x:Name="CapturePortBox" Grid.Column="1" Width="90" VerticalContentAlignment="Center"
+                                 TextChanged="OnCapturePortChanged"/>
+                        <TextBlock x:Name="CapturePortHint" Grid.Column="2" Style="{StaticResource Muted}" Margin="12,0,0,0"
+                                   VerticalAlignment="Center" Text="1025–65535，抓包页启动代理时使用"/>
+                    </Grid>
+                    <CheckBox x:Name="AutoRecordBox" Margin="0,12,0,0" Checked="OnAutoRecordChanged" Unchecked="OnAutoRecordChanged"
+                              Content="自动记录解包结果到会话日志（capture/sessions/*.jsonl）"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                        <Button Content="打开记录目录" Style="{StaticResource FlatButton}" Padding="14,7" Click="OnOpenRecordFolder"/>
                     </StackPanel>
                 </StackPanel>
             </Border>

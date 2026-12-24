@@ -34,6 +34,9 @@
 
             <!-- ===== Buttons ===== -->
             <Style x:Key="FlatButton" TargetType="Button">
+                <EventSetter Event="PreviewMouseLeftButtonDown" Handler="OnButtonPressDown"/>
+                <EventSetter Event="PreviewMouseLeftButtonUp" Handler="OnButtonRelease"/>
+                <EventSetter Event="MouseLeave" Handler="OnButtonRelease"/>
                 <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
                 <Setter Property="Background" Value="{DynamicResource PanelAltBrush}"/>
                 <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/>
@@ -46,7 +49,11 @@
                     <Setter.Value>
                         <ControlTemplate TargetType="Button">
                             <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="7" Padding="{TemplateBinding Padding}">
+                                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="7" Padding="{TemplateBinding Padding}"
+                                    RenderTransformOrigin="0.5,0.5">
+                                <Border.RenderTransform>
+                                    <ScaleTransform x:Name="BdScale" ScaleX="1" ScaleY="1"/>
+                                </Border.RenderTransform>
                                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
                             <ControlTemplate.Triggers>
@@ -71,6 +78,9 @@
             </Style>
 
             <Style x:Key="NavButton" TargetType="RadioButton">
+                <EventSetter Event="PreviewMouseLeftButtonDown" Handler="OnButtonPressDown"/>
+                <EventSetter Event="PreviewMouseLeftButtonUp" Handler="OnButtonRelease"/>
+                <EventSetter Event="MouseLeave" Handler="OnButtonRelease"/>
                 <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
                 <Setter Property="FontSize" Value="13"/>
                 <Setter Property="FontFamily" Value="Microsoft YaHei UI"/>
@@ -98,6 +108,9 @@
 
             <!-- Small chrome button used by the title bar and the floating window. -->
             <Style x:Key="CaptionButton" TargetType="Button">
+                <EventSetter Event="PreviewMouseLeftButtonDown" Handler="OnButtonPressDown"/>
+                <EventSetter Event="PreviewMouseLeftButtonUp" Handler="OnButtonRelease"/>
+                <EventSetter Event="MouseLeave" Handler="OnButtonRelease"/>
                 <Setter Property="Width" Value="34"/>
                 <Setter Property="Height" Value="28"/>
                 <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>

@@ -53,6 +53,54 @@ public partial class App : Application
 
     public Services.NetCapture.CertificateAuthority CertificateAuthority { get; private set; } = null!;
 
+    /// <summary>Outcome of the last system proxy takeover / restore, surfaced on the capture page.</summary>
+    public string? SystemProxyMessage { get; private set; }
+
+    // ---- button press motion (styles in App.xaml route their press events here) ----
+
+    private void OnButtonPressDown(object sender, System.Windows.Input.MouseButtonEventArgs e) =>
+        AnimateButtonScale(sender, 0.955, 70);
+
+    private void OnButtonRelease(object sender, System.Windows.Input.MouseEventArgs e) =>
+        AnimateButtonScale(sender, 1.0, 170);
+
+    /// <summary>
+    /// Quick "press in / spring back" scale on the button's template border. Purely visual: it never
+    /// touches layout, and it honours the "过渡动画" setting.
+    /// </summary>
+    private static void AnimateButtonScale(object sender, double scale, int milliseconds)
+    {
+        if (!Controls.Anim.Enabled) return;
+        if (sender is not System.Windows.Controls.Control control) return;
+        try
+        {
+            var border = control.Template?.FindName("Bd", control) as System.Windows.FrameworkElement;
+            if (border == null) return;
+            if (border.RenderTransform is not System.Windows.Media.ScaleTransform transform)
+            {
+                transform = new System.Windows.Media.ScaleTransform(1, 1);
+                border.RenderTransformOrigin = new System.Windows.Point(0.5, 0.5);
+                border.RenderTransform = transform;
+            }
+            var duration = new System.Windows.Duration(TimeSpan.FromMilliseconds(milliseconds));
+            var ease = new System.Windows.Media.Animation.CubicEase
+            {
+                EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut,
+            };
+            var animation = new System.Windows.Media.Animation.DoubleAnimation(scale, duration)
+            {
+                EasingFunction = ease,
+                FillBehavior = System.Windows.Media.Animation.FillBehavior.HoldEnd,
+            };
+            transform.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleXProperty, animation);
+            transform.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleYProperty, animation);
+        }
+        catch
+        {
+            // A failed flourish must never break the click itself.
+        }
+    }
+
 
     /// <summary>True when no writable database could be opened; history lives in memory only.</summary>
     public bool StorageUnavailable { get; private set; }
@@ -155,13 +203,113 @@ public partial class App : Application
                 return false;
             }
             message = $"本地代理已启动：127.0.0.1:{Proxy.Port}";
+            ApplySystemProxyRouting(Proxy.Port);
+            if (!string.IsNullOrEmpty(SystemProxyMessage)) message += " · " + SystemProxyMessage;
             return true;
         }
 
         Proxy?.Dispose();
         Proxy = null;
-        message = "本地代理已停止";
+        RestoreSystemProxy();
+        message = "本地代理已停止" + (string.IsNullOrEmpty(SystemProxyMessage) ? "" : " · " + SystemProxyMessage);
         return true;
+    }
+
+    /// <summary>
+    /// Makes the local proxy the machine's HTTP proxy, the same one-click flow ProxyPin offers, so the
+    /// user does not have to configure every browser by hand. An already enabled system proxy (a local
+    /// accelerator, for example) is kept as the upstream hop instead of being cut off.
+    /// </summary>
+    private void ApplySystemProxyRouting(int port)
+    {
+        SystemProxyMessage = null;
+        if (Proxy == null) return;
+        string self = "127.0.0.1:" + port;
+
+        var snapshot = Services.NetCapture.SystemProxyManager.Capture();
+        string? existing = snapshot.WasEnabled ? snapshot.EffectiveServer : null;
+        if (!string.IsNullOrWhiteSpace(existing) && !Services.NetCapture.SystemProxyManager.IsSameEndpoint(existing, self))
+        {
+            Proxy.Upstream = existing;
+        }
+
+        if (!Settings.TakeSystemProxy)
+        {
+            SystemProxyMessage = string.IsNullOrWhiteSpace(Proxy.Upstream)
+                ? "未接管系统代理，请把要分析的应用代理指向 " + self
+                : "未接管系统代理，上游链式 " + Proxy.Upstream;
+            return;
+        }
+
+        if (!Services.NetCapture.SystemProxyManager.Apply(self, snapshot.ProxyOverride, out string error))
+        {
+            SystemProxyMessage = "接管系统代理失败：" + error;
+            return;
+        }
+
+        Settings.SystemProxyOwned = true;
+        Settings.SystemProxyEndpoint = self;
+        Settings.SystemProxyBackup = System.Text.Json.JsonSerializer.Serialize(snapshot);
+        SystemProxyMessage = string.IsNullOrWhiteSpace(Proxy.Upstream)
+            ? "系统代理已指向 " + self
+            : $"系统代理已指向 {self}，上游 {Proxy.Upstream}";
+    }
+
+    /// <summary>Puts the user's own proxy settings back (normal stop, app exit, or crash recovery).</summary>
+    private void RestoreSystemProxy()
+    {
+        if (!Settings.SystemProxyOwned) return;
+        try
+        {
+            var snapshot = string.IsNullOrWhiteSpace(Settings.SystemProxyBackup)
+                ? null
+                : System.Text.Json.JsonSerializer.Deserialize<Services.NetCapture.SystemProxySnapshot>(Settings.SystemProxyBackup);
+            if (snapshot == null)
+            {
+                SystemProxyMessage = "系统代理备份缺失，未做恢复";
+            }
+            else if (Services.NetCapture.SystemProxyManager.Restore(snapshot, out string error))
+            {
+                SystemProxyMessage = "已恢复原有系统代理设置";
+            }
+            else
+            {
+                SystemProxyMessage = "恢复系统代理失败：" + error;
+            }
+        }
+        catch (Exception ex)
+        {
+            SystemProxyMessage = "恢复系统代理出错：" + ex.Message;
+        }
+        finally
+        {
+            Settings.SystemProxyOwned = false;
+            Settings.SystemProxyEndpoint = "";
+            Settings.SystemProxyBackup = "";
+        }
+    }
+
+    /// <summary>
+    /// Applies (or reverts) the system proxy takeover for an already running proxy, so toggling the
+    /// checkbox on the capture page takes effect without restarting the proxy.
+    /// </summary>
+    public string? SyncSystemProxyRouting()
+    {
+        if (Proxy == null)
+        {
+            RestoreSystemProxy();
+            return SystemProxyMessage;
+        }
+        if (Settings.TakeSystemProxy)
+        {
+            ApplySystemProxyRouting(Proxy.Port);
+        }
+        else
+        {
+            RestoreSystemProxy();
+            SystemProxyMessage = "已停止接管系统代理（如需分析，请把应用代理指向 127.0.0.1:" + Proxy.Port + "）";
+        }
+        return SystemProxyMessage;
     }
 
     public IReadOnlyList<Services.NetNoder.NodeResult> NodeResults => _nodeResults;
@@ -263,6 +411,23 @@ public partial class App : Application
 
         Settings = new SettingsStore();
         Log("settings loaded: " + Settings.Root);
+
+        // A previous run may have exited while it was the system proxy; put the user's proxy back
+        // before anything else happens, otherwise they are left with a dead 127.0.0.1 proxy.
+        try
+        {
+            if (Settings.SystemProxyOwned &&
+                Services.NetCapture.SystemProxyManager.IsSameEndpoint(
+                    Services.NetCapture.SystemProxyManager.CurrentEndpoint(), Settings.SystemProxyEndpoint))
+            {
+                RestoreSystemProxy();
+                Log("system proxy restored after unclean shutdown: " + (SystemProxyMessage ?? "ok"));
+            }
+        }
+        catch (Exception ex)
+        {
+            Log("system proxy recovery failed: " + ex.Message);
+        }
 
         ThemeManager.Apply(ParseTheme(Settings.Theme));
         Anim.Enabled = Settings.EnableAnimations;
@@ -382,6 +547,16 @@ public partial class App : Application
         IsShuttingDown = true;
         _tray?.Dispose();
         _tray = null;
+        // Never leave the machine pointed at a proxy that is about to disappear.
+        try
+        {
+            if (Proxy?.Running == true) ToggleProxy(false, 0, out _);
+            else RestoreSystemProxy();
+        }
+        catch (Exception ex)
+        {
+            Log("system proxy could not be restored on exit: " + ex.Message);
+        }
         try { Traffic?.Dispose(); } catch { }
         try { Db?.Dispose(); } catch { }
         base.OnExit(e);
