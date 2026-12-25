@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  # release.yml calls this workflow so that releases are built exactly like CI builds.
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and package
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      # Windows PowerShell, the same shell the contributing guide tells people to use.
+      - name: Run build.ps1
+        shell: powershell
+        run: .\build.ps1
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages
+          path: |
+            artifacts/NetToolkits-Setup-*.exe
+            artifacts/NetToolkits-*-portable.zip
+            artifacts/install.ps1
+            artifacts/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
