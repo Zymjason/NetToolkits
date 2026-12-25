@@ -2,6 +2,7 @@
 # Requires the .NET 11 SDK on Windows x64. Outputs to artifacts/:
 #   NetToolkits-Setup-<ver>.exe        installer (preferred download)
 #   NetToolkits-<ver>-portable.zip     portable package (NetToolkits.exe + DLLs)
+#   install.ps1                        script installer
 #   SHA256SUMS.txt                     checksums of every artifact
 #
 # Version rule (docs/VERSIONING.md): a.b.c[-beta]
@@ -58,25 +59,19 @@ if (Test-Path $zip) { Remove-Item $zip -Force }
 Compress-Archive -Path (Join-Path $publish "*") -DestinationPath $zip -CompressionLevel Optimal
 Write-Host "==> portable: $zip ($([math]::Round((Get-Item $zip).Length / 1MB, 1)) MB)" -ForegroundColor Green
 
-# Installer: Inno Setup when present, otherwise the bundled C# bootstrapper produces the same exe.
-$iscc = $null
-foreach ($candidate in @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe")) {
-    if ($candidate -and (Test-Path $candidate)) { $iscc = $candidate; break }
-}
-if ($iscc) {
-    & $iscc "/DMyVersion=$Version" "/DMyNumeric=$numeric" "/DSourceDir=$publish" "/DOutputDir=$(Join-Path $root 'artifacts')" (Join-Path $root "installer\NetToolkitsSetup.iss")
-    if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
-} else {
-    Write-Host "==> Inno Setup not found, building the bundled installer" -ForegroundColor Yellow
-    dotnet run --project (Join-Path $root "installer\Pack\Pack.csproj") -c Release -- $Version $zip (Join-Path $root "install.ps1") $setup
-    if ($LASTEXITCODE -ne 0) { throw "installer bootstrapper failed" }
-}
+# Installer: the bundled C# packer wraps the portable package and install.ps1 into a single exe.
+dotnet run --project (Join-Path $root "installer\Pack\Pack.csproj") -c Release -- $Version $zip (Join-Path $root "install.ps1") $setup
+if ($LASTEXITCODE -ne 0) { throw "installer packer failed" }
 Write-Host "==> installer: $setup ($([math]::Round((Get-Item $setup).Length / 1MB, 1)) MB)" -ForegroundColor Green
 
+$script = Join-Path $root "artifacts\install.ps1"
+Copy-Item (Join-Path $root "install.ps1") $script -Force
+
+# LF line endings: "sha256sum --check" rejects CRLF files.
 $lines = @()
-foreach ($f in Get-ChildItem (Join-Path $root "artifacts") -File | Where-Object { $_.Name -ne "SHA256SUMS.txt" }) {
-    $lines += ("{0}  {1}" -f (Get-FileHash $f.FullName -Algorithm SHA256).Hash, $f.Name)
+foreach ($f in @($setup, $zip, $script)) {
+    $lines += ("{0}  {1}" -f (Get-FileHash $f -Algorithm SHA256).Hash, (Split-Path -Leaf $f))
 }
-Set-Content -Path $sums -Value ($lines -join "`r`n") -Encoding ascii
+Set-Content -Path $sums -Value (($lines -join "`n") + "`n") -Encoding ascii -NoNewline
 Write-Host "==> checksums: $sums" -ForegroundColor Green
 $lines | ForEach-Object { Write-Host "   $_" }

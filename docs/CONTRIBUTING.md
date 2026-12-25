@@ -1,56 +1,164 @@
-# 贡献指南
+# Contributing to NetToolkits
 
-感谢你愿意改进 NetToolkits。本文说明代码贡献、数据贡献与问题报告的流程。
+Thanks for your interest in NetToolkits. This guide covers how to build the
+project, how to check a change, what belongs in the repository, and the
+conventions a pull request is expected to follow.
 
-## 沟通渠道
+## Reporting problems
 
-- **缺陷 / 功能建议**：在仓库提交 Issue，附上「关于」页「复制诊断信息」的内容（版本、模式、平台、DPI，不含用户名与 IP）。
-- **安全漏洞**：请勿公开提交 Issue，按 [SECURITY.md](SECURITY.md) 私下报告。
+- **Bugs and feature requests**: open an issue. For bugs, include the output of
+  "复制诊断信息" (copy diagnostics) on the About page. It contains the version,
+  mode, platform and DPI, but no user name or IP address.
+- **Security vulnerabilities**: do not open a public issue. Follow
+  [SECURITY.md](SECURITY.md).
 
-## 代码贡献流程
+## Language
 
-1. Fork 仓库，基于 `main` 新建分支，例如 `feat/noder-icmp-v2`、`fix/alert-cooldown`。
-2. 修改代码并本地验证：
-   ```powershell
-   dotnet build src/NetToolkits/NetToolkits.csproj
-   powershell -ExecutionPolicy Bypass -File build.ps1
+Write new documentation, issues, pull requests, release notes and commit
+messages in English. Existing Chinese documents can stay as they are until
+someone translates them; keep each document in one language. The application's
+user interface is in Chinese.
+
+## Getting started
+
+You need:
+
+1. Windows 10 1809 or later, or Windows 11 (x64)
+2. The .NET 11 SDK, in the version band set by [global.json](../global.json)
+
+Build the application, or build every release package:
+
+```powershell
+dotnet build src/NetToolkits/NetToolkits.csproj
+powershell -ExecutionPolicy Bypass -File build.ps1
+```
+
+`build.ps1` writes the installer, the portable package, `install.ps1` and
+`SHA256SUMS.txt` to `artifacts/`.
+
+On Linux or macOS you can check that the application compiles, but you cannot
+run it or build the packages:
+
+```sh
+dotnet build src/NetToolkits/NetToolkits.csproj -p:EnableWindowsTargeting=true
+```
+
+Start with [ARCHITECTURE.md](ARCHITECTURE.md) before changing anything
+structural.
+
+## Before you open a pull request
+
+1. Run `build.ps1`.
+2. Start `artifacts/publish/NetToolkits.exe` and go through every page your
+   change affects, in both the light and the dark theme.
+3. If you changed the installer, test a first install, an update over an
+   existing version, and an uninstall.
+
+There is no automated test suite yet. CI runs `build.ps1` on every pull request
+and attaches the packages to the workflow run, so reviewers can try them. A
+green build only shows that the project compiles and packages.
+
+If you could not check something, for example because you have no Windows
+machine, say so in the pull request.
+
+## Version numbers
+
+The version lives in `Directory.Build.props`, and
+[VERSIONING.md](VERSIONING.md) defines the rules:
+
+| Change | Update |
+| --- | --- |
+| New module | `NetToolkitsMajor` + 1, reset the other two to 0 |
+| New capability in a module | `NetToolkitsMinor` + 1, reset `NetToolkitsPatch` to 0 |
+| Fix or polish | `NetToolkitsPatch` + 1 |
+
+Changes that do not affect the shipped application, such as documentation or
+CI, do not need a new version.
+
+## Code conventions
+
+- The application uses WPF on .NET 11 with nullable reference types enabled.
+  Do not add third-party UI libraries; charts are drawn by the project's own
+  controls.
+- Use theme resources (`{DynamicResource XxxBrush}`) for colours. Hard-coded
+  colours break one of the two themes.
+- Network features must be **off by default, explicitly confirmed, reversible,
+  and must never upload private data**.
+- If a change adds or alters a network request or stored data, update
+  [PRIVACY.md](PRIVACY.md) in the same pull request.
+- Code comments explain the code itself. Do not point them at documents that
+  only exist outside the repository.
+
+## What belongs in the repository
+
+- **Documentation**: `docs/` holds documentation that stays true of the current
+  code, plus the release notes. Keep plans, task lists and investigation notes
+  out; put the reasoning a reviewer needs in the pull request description.
+- **Scripts**: only reusable tooling that anyone can run. Scripts written for
+  one investigation stay local.
+- **Private data**: never commit captures, certificates, tokens, databases or
+  logs, and check screenshots for personal information.
+- **Build output**: never commit anything under `artifacts/`, `bin/` or `obj/`.
+
+## Commits and pull requests
+
+- Branch from `main`, for example `feat/noder-icmp` or `fix/alert-cooldown`.
+- Keep a pull request to one topic, and link the issue it addresses.
+- Use `type(scope): summary` for commit messages, for example
+  `feat(netcapture): support HAR export`. Say what changed and why.
+- In the pull request, describe the scope, how you tested it and the privacy
+  impact. For a change that makes network requests, state who receives them and
+  what they contain.
+- Commit with an email address you are happy to publish. GitHub's
+  `ID+username@users.noreply.github.com` address works well.
+
+## Data contributions
+
+The risk library and the NetNoder site list are maintained in
+[NetToolkits-data](https://github.com/Zymjason/NetToolkits-data). Changes there
+are reviewed by the project owner.
+
+- **Risk rules**: edit `rules` in `risk-library.json`. Explain the evidence,
+  such as process name patterns, official documentation or reproducible traffic
+  patterns. Use a `score` of 70 or more only for high-risk entries.
+- **Sites**: edit `entries` in `sourcenode-whitelist.json`. A site must be
+  public, have a stable probe path and not be a personal or internal system.
+
+Never include IP addresses, DNS answers, certificates, file paths, user names,
+host names, file hashes or captured content. Do not use this project to monitor
+devices you are not authorised to inspect.
+
+## Releasing
+
+This section is for maintainers.
+
+1. In a pull request, update the version in `Directory.Build.props` and the
+   README, and add `docs/RELEASE_NOTES_v<version>.md`. Merge it into `main`.
+2. Tag the merged commit and push the tag:
+
+   ```sh
+   git tag -a v0.1.6-beta -m "NetToolkits 0.1.6-beta"
+   git push origin v0.1.6-beta
    ```
-   需要实际启动 `artifacts/publish/NetToolkits.exe` 走一遍受影响页面。
-3. **版本号**：按 [VERSIONING.md](VERSIONING.md) 调整 `Directory.Build.props` 里的
-   `NetToolkitsMajor / Minor / Patch`：
-   - 新增模块 → `Major + 1`；
-   - 某模块新增功能 → `Minor + 1`、`Patch` 归零；
-   - 修复 / 优化 → `Patch + 1`。
-   构建脚本会校验 `a = 0` 必须带 `-beta`、`a ≥ 1` 不得带 `-beta`。
-4. 提交信息使用 `type(scope): 说明`，例如 `feat(netcapture): 支持 HAR 导出`。
-5. 提交 PR，说明**影响范围、测试方式与隐私影响**（涉及网络请求的功能必须说明发给谁、发了什么）。
 
-### 代码约定
+3. The release workflow checks the tag, builds the packages, signs a build
+   provenance attestation and creates a **draft** release. Versions with
+   `-beta` are marked as pre-releases.
+4. Download the installer from the draft and test a first install and an
+   update. Then publish the draft on GitHub.
 
-- WPF + .NET 11，`Nullable` 开启；不使用第三方 UI 库，图表自绘。
-- 颜色一律使用主题资源（`{DynamicResource XxxBrush}`），不要硬编码色值，否则浅色模式下会失效。
-- 字体图标与文本保持中文界面；新增文案需同时可在浅色 / 深色下阅读。
-- 网络相关的功能必须做到：**默认关闭、显式确认、可撤销、不上传隐私数据**。
+Anyone can check that a downloaded file was built by this repository:
 
-## 数据贡献（无需写代码）
+```sh
+gh attestation verify NetToolkits-Setup-0.1.6-beta.exe --repo Zymjason/NetToolkits
+```
 
-风险库与 NetNoder 白名单位于数据仓库 `Zymjason/NetToolkits-data`，由项目所有者审核后合并。
+## License of contributions
 
-- **新增 / 修改风险规则**：编辑 `risk-library.json` 的 `rules` 数组，字段包括
-  `id / name / process[] / publisher[] / keywords[] / category / score / note`。
-  请附上判定依据（进程名特征、官方说明或可复现的流量特征），`score` 建议 ≥ 70 才标为高危。
-- **新增白名单站点**：编辑 `sourcenode-whitelist.json` 的 `entries`，字段
-  `id / name / host / port / scheme / probePath / category`。只接受
-  ①面向公众 ②有稳定探针路径 ③不含个人 / 企业内部系统的站点或 API。
-- 也可以直接在应用里完成检测后点「贡献结果」，程序会生成待审核 Issue，所有者打上
-  `approved` 标签后由工作流合并入库。
+NetToolkits is licensed under the [GNU General Public License v3.0](../LICENSE).
+By submitting a contribution, you agree that it is licensed under the same
+license. You keep the copyright on what you write.
 
-## 应用内上报的字段
-
-提交前界面会展示完整 JSON。允许的字段：站点 id、判定、置信度、分档耗时、失败环节枚举、
-时间戳、可选昵称与城市。**禁止**出现：IP、域名原文之外的解析结果、证书、文件路径、用户名、
-主机名、文件哈希、抓包载荷。
-
-## 行为准则
-
-保持技术讨论、尊重不同网络环境下的观测结果；不得利用本项目的采集能力审计他人设备。
+Only submit work you wrote yourself or have the right to submit. If a change
+includes code from another project, say so in the pull request and keep that
+code's original copyright and license notices.

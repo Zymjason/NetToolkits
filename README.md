@@ -83,8 +83,8 @@ dotnet build src/NetToolkits/NetToolkits.csproj
 powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 
-产物在 `artifacts/`：`NetToolkits-Setup-0.1.5-beta.exe`、`NetToolkits-0.1.5-beta-portable.zip`、`SHA256SUMS.txt`。
-有 Inno Setup 6 时用其生成安装包，否则使用仓库自带的 C# 自解压安装器（同样产出单个 exe）。
+产物在 `artifacts/`：`NetToolkits-Setup-0.1.5-beta.exe`、`NetToolkits-0.1.5-beta-portable.zip`、`install.ps1`、`SHA256SUMS.txt`。
+安装包由仓库自带的 C# 自解压打包器（`installer/`）生成，不需要额外安装工具。
 
 ## 目录结构
 
