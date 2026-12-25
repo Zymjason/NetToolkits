@@ -176,6 +176,7 @@ public sealed class NodeProber
         bool tcpReachable = false;
         bool httpBlocked = false;
         int tcpFailures = 0;
+        int serverErrors = 0;
 
         for (int round = 1; round <= 3 && !token.IsCancellationRequested; round++)
         {
@@ -260,6 +261,7 @@ public sealed class NodeProber
                 else
                 {
                     steps.Add(new ProbeStep($"HTTP {url} #{round}", code < 500, $"HTTP {code}", sw.Elapsed.TotalMilliseconds));
+                    if (code >= 500) serverErrors++;
                     if (code >= 500 && string.IsNullOrEmpty(failureStage)) failureStage = "http-5xx";
                 }
             }
@@ -314,7 +316,15 @@ public sealed class NodeProber
         }
         else if (tcpReachable && medianHttp > 0)
         {
-            if (medianHttp > 4000 || deviation)
+            // A fast 5xx is still a failing service: judge by the majority of answered rounds so a
+            // single transient error does not flip the verdict.
+            if (serverErrors * 2 > httpTimes.Count)
+            {
+                verdict = NodeVerdict.Degraded;
+                confidence = serverErrors == 3 ? 80 : 60;
+                failureStage = "http-5xx";
+            }
+            else if (medianHttp > 4000 || deviation)
             {
                 verdict = NodeVerdict.Degraded;
                 confidence = deviation ? 75 : 60;
