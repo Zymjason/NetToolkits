@@ -155,9 +155,9 @@ gh attestation verify NetToolkits-Setup-0.1.6-beta.exe --repo Zymjason/NetToolki
 
 ## License of contributions
 
-NetToolkits is licensed under the [MIT License](../LICENSE). By submitting a
-contribution, you agree that it is licensed under the same license. You keep
-the copyright on what you write.
+NetToolkits is licensed under the [GNU General Public License v3.0](../LICENSE).
+By submitting a contribution, you agree that it is licensed under the same
+license. You keep the copyright on what you write.
 
 Only submit work you wrote yourself or have the right to submit. If a change
 includes code from another project, say so in the pull request and keep that
